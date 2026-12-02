@@ -193,6 +193,7 @@ Rules:
 - Commit messages follow Conventional Commits (`feat(votes): cast single-choice vote`, `fix(web): ...`, `test(api): ...`, `chore: ...`, `docs: ...`) and end with the trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Before every merge, `pnpm lint`, `pnpm typecheck` and `pnpm test` must pass on the source branch.
 - Never force-push, never rewrite history that has been pushed, and never commit secrets or `.env` files.
+- **Interim merges**: only when the owner asks in chat, reviewed work that is already merged into a phase branch may go to `main` before the phase gate (`--no-ff`, no `phase-N-done` tag), after `pnpm lint`, `pnpm typecheck` and `pnpm test` pass. Unreviewed task branches never go to `main`.
 - **Pushing** to GitHub (`origin`) is approved by the owner. Push task and phase branches after each merge into them, and push `main` plus the `phase-N-done` tag right after a phase merge. Never push `main` at any other time.
 - **Planning-phase exception**: before phase 0 starts, and while building is off, planning-document changes (PLAN.md, AGENTS.md, `.claude/agents/`) made at the owner's request may be committed and pushed directly to `main`.
 
@@ -272,7 +273,7 @@ To make sure **only one session works on the repo at a time**, every session use
   - force-push, or push `main` outside a phase merge;
   - create external accounts or enter credentials;
   - register domains or buy anything;
-  - deploy to production;
+  - deploy to production (the Vercel Git integration deploying `main` after a phase merge is approved by the owner, 2026-11-27; agents never trigger a deployment themselves);
   - delete anything outside the repo;
   - change global system settings.
 - **Tasks that need the owner** (OAuth app credentials, hosting choice, legal texts, domains): build everything possible with env-var placeholders and mocks, add the required owner action to "Open vragen" in PLAN.md, and continue with the next task. Only if **no** unblocked task remains: write `blocked`, notify the owner, and do not schedule a resume.
