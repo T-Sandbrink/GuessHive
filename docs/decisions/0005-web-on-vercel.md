@@ -28,7 +28,8 @@ Analytics over Umami/Plausible (2026-11-20).
   up properly: custom domain, production branch policy and the Pro plan.
 - **Project (linked 2026-11-27):** `guesshive` in the owner's Hobby account, region `fra1`, Node 26,
   Root Directory `apps/web`, source files outside the root included, Vercel Authentication on all
-  deployments except custom domains. Production and previews get `API_URL=https://api.invalid` (a reserved, never
+  deployments, production included (set to "all" on 2026-12-02 after `guesshive.vercel.app` turned
+  out to be public under the default protection; owner decision). Production and previews get `API_URL=https://api.invalid` (a reserved, never
   resolving host) until the api is hosted.
 - **Monorepo build on Vercel:** Root Directory `apps/web`, build command `turbo run build`
   (builds `@guesshive/shared` first), "include files outside the root directory" on. Turbo
