@@ -284,6 +284,25 @@ describe('sessions over HTTP (task 2.7)', () => {
       );
     });
 
+    it('writes a capped session at most once a day (no write per call in the last 29 days)', async () => {
+      const { cookie, userId } = await signUp();
+      const createdAt = new Date(Date.now() - (SESSION_MAX_AGE_SECONDS - 10 * 86_400) * 1000);
+      const old = new Date(Date.now() + TTL_MS - REFRESH_MS - SLACK_MS);
+      await prisma.session.updateMany({ where: { userId }, data: { createdAt, expiresAt: old } });
+      await request(app.getHttpServer())
+        .get('/api/auth/get-session')
+        .set('Cookie', cookie)
+        .expect(200);
+      const first = await sessionByCookie(cookie);
+      const second = await request(app.getHttpServer())
+        .get('/api/auth/get-session')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect((second.body as { user: { id: string } }).user.id).toBe(userId);
+      expect(sessionSetCookie(second)).toBeUndefined();
+      expect((await sessionByCookie(cookie))?.updatedAt.getTime()).toBe(first?.updatedAt.getTime());
+    });
+
     it('ends a session at 180 days, however active', async () => {
       const { cookie, userId } = await signUp();
       const createdAt = new Date(Date.now() - SESSION_MAX_AGE_SECONDS * 1000 - 1000);

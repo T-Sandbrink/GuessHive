@@ -21,10 +21,11 @@ describe('createAuth (task 2.1)', () => {
   it('always puts the Turnstile check first, also when extensions bring plugins (task 2.9)', () => {
     expect(createAuth(prisma, env).options.plugins.map((p) => p.id)).toEqual([
       'guesshive-turnstile',
+      'guesshive-session-max-age',
     ]);
     const extra = { id: 'extra' };
     const ids = createAuth(prisma, env, { plugins: [extra] }).options.plugins.map((p) => p.id);
-    expect(ids).toEqual(['guesshive-turnstile', 'extra']);
+    expect(ids).toEqual(['guesshive-turnstile', 'guesshive-session-max-age', 'extra']);
   });
 
   it('enables only the extensions it is given', () => {

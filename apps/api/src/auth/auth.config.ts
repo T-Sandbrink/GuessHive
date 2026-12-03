@@ -3,6 +3,7 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import type { ApiEnv } from '../env.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { placeholderProfile } from './placeholder-profile.js';
+import { sessionMaxAgePlugin } from './session-max-age.js';
 import {
   cappedSessionExpiry,
   SESSION_COOKIE_ATTRIBUTES,
@@ -129,7 +130,9 @@ export function authOptions(prisma: PrismaClient, env: ApiEnv) {
             const data = 'ipAddress' in session ? { ...session, ipAddress: null } : { ...session };
             // The 180-day maximum (task 2.7): the only session update Better Auth makes is the
             // sliding refresh in get-session, which first puts the session on the context, so
-            // its createdAt is known here. (/update-session is disabled.)
+            // its createdAt is known here. That holds while /update-session is disabled, the
+            // cookie cache and secondary storage are off and no organization or multi-session
+            // plugin is installed: re-check this cap before changing any of those.
             const createdAt = context?.context.session?.session.createdAt;
             if (data.expiresAt instanceof Date && createdAt instanceof Date) {
               data.expiresAt = cappedSessionExpiry(data.expiresAt, createdAt);
@@ -187,7 +190,7 @@ export function createAuth(
     socialProviders,
     ...authOptions(prisma, env),
     // After the spread, so nothing in authOptions can replace the Turnstile plugin.
-    plugins: [turnstilePlugin(turnstile), ...(plugins ?? [])],
+    plugins: [turnstilePlugin(turnstile), sessionMaxAgePlugin(), ...(plugins ?? [])],
   });
 }
 
