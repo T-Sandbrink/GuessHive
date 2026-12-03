@@ -3,7 +3,7 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import type { ApiEnv } from '../env.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { placeholderProfile } from './placeholder-profile.js';
-import { withoutProviderTokens } from './social-providers.js';
+import { socialSignInPolicyPlugin, withoutProviderTokens } from './social-providers.js';
 import { sessionMaxAgePlugin } from './session-max-age.js';
 import {
   cappedSessionExpiry,
@@ -96,8 +96,17 @@ export function authOptions(prisma: PrismaClient, env: ApiEnv) {
       },
     },
     account: {
-      // Linking another sign-in method never copies its name or photo onto the profile.
-      accountLinking: { updateUserInfoOnLink: false },
+      // Linking another sign-in method never copies its name or photo onto the profile. The
+      // rest is Better Auth's default, stated so an upgrade cannot widen it: implicit linking
+      // only to a verified local address, and no provider is trusted without its own check
+      // (task 2.6 decides the linking rules).
+      accountLinking: {
+        updateUserInfoOnLink: false,
+        requireLocalEmailVerified: true,
+        trustedProviders: [],
+      },
+      // Never put provider tokens in a cookie (they are not stored at all).
+      storeAccountCookie: false,
     },
     databaseHooks: {
       // No OAuth token is ever stored (owner decision 2026-12-03, task 2.4).
@@ -200,7 +209,12 @@ export function createAuth(
     socialProviders,
     ...authOptions(prisma, env),
     // After the spread, so nothing in authOptions can replace the Turnstile plugin.
-    plugins: [turnstilePlugin(turnstile), sessionMaxAgePlugin(), ...(plugins ?? [])],
+    plugins: [
+      turnstilePlugin(turnstile),
+      sessionMaxAgePlugin(),
+      socialSignInPolicyPlugin(),
+      ...(plugins ?? []),
+    ],
   });
 }
 

@@ -38,6 +38,7 @@ describe('socialProviders (task 2.4)', () => {
       clientSecret: SECRET,
       disableDefaultScope: true,
       scope: ['openid', 'email'],
+      disableIdTokenSignIn: true,
     });
   });
 

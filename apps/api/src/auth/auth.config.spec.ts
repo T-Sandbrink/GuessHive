@@ -22,10 +22,16 @@ describe('createAuth (task 2.1)', () => {
     expect(createAuth(prisma, env).options.plugins.map((p) => p.id)).toEqual([
       'guesshive-turnstile',
       'guesshive-session-max-age',
+      'guesshive-social-sign-in-policy',
     ]);
     const extra = { id: 'extra' };
     const ids = createAuth(prisma, env, { plugins: [extra] }).options.plugins.map((p) => p.id);
-    expect(ids).toEqual(['guesshive-turnstile', 'guesshive-session-max-age', 'extra']);
+    expect(ids).toEqual([
+      'guesshive-turnstile',
+      'guesshive-session-max-age',
+      'guesshive-social-sign-in-policy',
+      'extra',
+    ]);
   });
 
   it('enables only the extensions it is given', () => {

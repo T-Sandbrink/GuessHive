@@ -232,7 +232,7 @@ describe('Google sign-in (task 2.4)', () => {
       expect(res.status).toBe(404);
     });
 
-    it('refuses a forged ID token sent straight to sign-in, without creating a user', async () => {
+    it('has no direct ID-token sign-in: 404 ID_TOKEN_NOT_SUPPORTED, no user, no cookie', async () => {
       const { sub, email } = uniqueGoogleUser();
       const res = await request(app.getHttpServer())
         .post('/api/auth/sign-in/social')
@@ -242,10 +242,42 @@ describe('Google sign-in (task 2.4)', () => {
           callbackURL: '/nl',
           idToken: { token: fakeIdToken({ sub, email, email_verified: true }) },
         });
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(404);
+      expect((res.body as { code: string }).code).toBe('ID_TOKEN_NOT_SUPPORTED');
       expect(setCookieList(res).some((c) => c.startsWith('guesshive.session_token='))).toBe(false);
       expect(await prisma.user.count({ where: { email } })).toBe(0);
     });
+  });
+
+  describe('POST /api/auth/sign-in/social: request policy', () => {
+    it.each([
+      ['scopes', { scopes: ['profile'] }],
+      ['additionalParams', { additionalParams: { prompt: 'none' } }],
+      ['loginHint', { loginHint: 'someone@example.test' }],
+      ['additionalData', { additionalData: { x: 1 } }],
+      ['requestSignUp', { requestSignUp: true }],
+    ])(
+      'refuses a client-set %s with 400 SOCIAL_SIGN_IN_FIELD_NOT_ALLOWED',
+      async (_field, extra) => {
+        const res = await request(app.getHttpServer())
+          .post('/api/auth/sign-in/social')
+          .set({ Origin: TRUSTED_ORIGIN })
+          .send({ provider: 'google', callbackURL: '/nl', ...extra });
+        expect(res.status).toBe(400);
+        expect((res.body as { code: string }).code).toBe('SOCIAL_SIGN_IN_FIELD_NOT_ALLOWED');
+      },
+    );
+
+    it.each(['errorCallbackURL', 'newUserCallbackURL'])(
+      'refuses a %s on another origin with 403',
+      async (field) => {
+        const res = await request(app.getHttpServer())
+          .post('/api/auth/sign-in/social')
+          .set({ Origin: TRUSTED_ORIGIN })
+          .send({ provider: 'google', callbackURL: '/nl', [field]: 'https://evil.example/x' });
+        expect(res.status).toBe(403);
+      },
+    );
   });
 
   describe('GET /api/auth/callback/google', () => {
@@ -489,6 +521,8 @@ describe('Google sign-in (task 2.4)', () => {
     });
 
     it('redirects to an error and creates nothing when Google refuses the code', async () => {
+      const accountsBefore = await prisma.account.count();
+      const usersBefore = await prisma.user.count();
       const { url, cookies } = await start();
       // tokenResponse defaults to 400 invalid_grant.
       const res = await callback(
@@ -498,9 +532,8 @@ describe('Google sign-in (task 2.4)', () => {
       expect(res.status).toBe(302);
       expect(res.headers['location']).toMatch(/[?&]error=invalid_code/);
       expect(setCookieList(res).some((c) => c.startsWith('guesshive.session_token='))).toBe(false);
-      expect(await prisma.account.count({ where: { providerId: 'google', accountId: 'x' } })).toBe(
-        0,
-      );
+      expect(await prisma.account.count()).toBe(accountsBefore);
+      expect(await prisma.user.count()).toBe(usersBefore);
     });
 
     it('redirects to an error when the user cancels at Google', async () => {
