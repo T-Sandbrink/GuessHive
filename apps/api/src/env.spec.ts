@@ -397,3 +397,45 @@ describe('loadEnv: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (task 2.4)', () => {
     ).toHaveLength(256);
   });
 });
+
+describe('loadEnv: APPLE_CLIENT_ID / APPLE_CLIENT_SECRET (task 2.5)', () => {
+  const ID = 'com.guesshive.web.signin';
+  const SECRET = 'eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJURUFNSUQifQ.c2lnbmF0dXJl';
+
+  it('leaves Apple sign-in off when neither is set', () => {
+    const env = loadEnv({ ...DEV, DATABASE_URL });
+    expect(env.APPLE_CLIENT_ID).toBeUndefined();
+    expect(env.APPLE_CLIENT_SECRET).toBeUndefined();
+  });
+
+  it('accepts both, trimmed', () => {
+    const env = loadEnv({
+      ...DEV,
+      DATABASE_URL,
+      APPLE_CLIENT_ID: ` ${ID} `,
+      APPLE_CLIENT_SECRET: `${SECRET}\n`,
+    });
+    expect(env.APPLE_CLIENT_ID).toBe(ID);
+    expect(env.APPLE_CLIENT_SECRET).toBe(SECRET);
+  });
+
+  it.each([
+    ['only the id', { APPLE_CLIENT_ID: ID }],
+    ['only the secret', { APPLE_CLIENT_SECRET: SECRET }],
+  ])('refuses %s, without echoing the value', (_label, half) => {
+    expect(() => loadEnv({ ...DEV, DATABASE_URL, ...half })).toThrow(
+      /APPLE_CLIENT_ID, APPLE_CLIENT_SECRET: set both or neither/,
+    );
+    expect(() => loadEnv({ ...DEV, DATABASE_URL, ...half })).not.toThrow(/eyJ|com\.guesshive/);
+  });
+
+  it.each([
+    ['not a JWT', 'a-plain-secret'],
+    ['blank', ' '],
+    ['too long', `${'a'.repeat(2000)}.${'b'.repeat(500)}.c`],
+  ])('refuses a client secret that is %s, without echoing it', (_label, secret) => {
+    const source = { ...DEV, DATABASE_URL, APPLE_CLIENT_ID: ID, APPLE_CLIENT_SECRET: secret };
+    expect(() => loadEnv(source)).toThrow(/APPLE_CLIENT_SECRET/);
+    expect(() => loadEnv(source)).not.toThrow(/a-plain-secret|aaaaaaaa/);
+  });
+});

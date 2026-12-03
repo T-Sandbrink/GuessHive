@@ -23,6 +23,7 @@ describe('createAuth (task 2.1)', () => {
       'guesshive-turnstile',
       'guesshive-session-max-age',
       'guesshive-social-sign-in-policy',
+      'guesshive-oauth-callback-user-drop',
     ]);
     const extra = { id: 'extra' };
     const ids = createAuth(prisma, env, { plugins: [extra] }).options.plugins.map((p) => p.id);
@@ -30,8 +31,15 @@ describe('createAuth (task 2.1)', () => {
       'guesshive-turnstile',
       'guesshive-session-max-age',
       'guesshive-social-sign-in-policy',
+      'guesshive-oauth-callback-user-drop',
       'extra',
     ]);
+  });
+
+  it('encrypts the one kept OAuth token and never puts tokens in a cookie (task 2.5)', () => {
+    const { account } = createAuth(prisma, env).options;
+    expect(account.encryptOAuthTokens).toBe(true);
+    expect(account.storeAccountCookie).toBe(false);
   });
 
   it('enables only the extensions it is given', () => {
@@ -54,6 +62,7 @@ describe('createAuth (task 2.1)', () => {
     } as never);
     expect(auth.options.advanced).toEqual(base.advanced);
     expect(auth.options.advanced.disableOriginCheck).toBe(false);
+    expect(auth.options.advanced.disableCSRFCheck).toBe(false);
     expect(auth.options.advanced.cookiePrefix).toBe('guesshive');
     expect(auth.options.disabledPaths).toEqual(DISABLED_AUTH_PATHS);
     expect(auth.options.databaseHooks.user.update.before).toBeTypeOf('function');
@@ -82,6 +91,7 @@ describe('createAuth (task 2.1)', () => {
   it('keeps origin and CSRF checks on and secure cookies in production', () => {
     const prod = createAuth(prisma, { ...env, NODE_ENV: 'production' }).options.advanced;
     expect(prod.disableOriginCheck).toBe(false);
+    expect(prod.disableCSRFCheck).toBe(false);
     expect(prod.useSecureCookies).toBe(true);
     expect(createAuth(prisma, env).options.advanced.useSecureCookies).toBe(false);
   });

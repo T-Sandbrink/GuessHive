@@ -75,6 +75,19 @@ export const apiEnvSchema = z.object({
    */
   GOOGLE_CLIENT_ID: z.string().trim().min(1).max(256).optional(),
   GOOGLE_CLIENT_SECRET: z.string().trim().min(1).max(256).optional(),
+  /**
+   * Sign in with Apple (task 2.5), from the Apple Developer account: the Services ID and the
+   * client secret, a JWT (ES256) signed with the Sign in with Apple key, valid for at most six
+   * months, so it must be renewed before it expires. Both or neither: without them Apple
+   * sign-in stays off (the owner creates them; PLAN.md "Externe accounts").
+   */
+  APPLE_CLIENT_ID: z.string().trim().min(1).max(256).optional(),
+  APPLE_CLIENT_SECRET: z
+    .string()
+    .trim()
+    .max(2048)
+    .regex(/^[\w-]+\.[\w-]+\.[\w-]+$/, 'must be a JWT')
+    .optional(),
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
@@ -95,6 +108,12 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   if ((env.GOOGLE_CLIENT_ID === undefined) !== (env.GOOGLE_CLIENT_SECRET === undefined)) {
     throw new Error(
       'Invalid environment variables:\n- GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: set both or neither',
+    );
+  }
+  // The same for Apple (task 2.5).
+  if ((env.APPLE_CLIENT_ID === undefined) !== (env.APPLE_CLIENT_SECRET === undefined)) {
+    throw new Error(
+      'Invalid environment variables:\n- APPLE_CLIENT_ID, APPLE_CLIENT_SECRET: set both or neither',
     );
   }
   if (env.NODE_ENV === 'production') {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiEnv } from '../env.js';
 import {
+  oauthCallbackUserDropPlugin,
   PROVIDER_TOKEN_FIELDS,
   socialProviders,
   withoutProviderTokens,
@@ -48,6 +49,40 @@ describe('socialProviders (task 2.4)', () => {
     expect(google?.scope).not.toContain('profile');
     // Without disableDefaultScope Better Auth would add "email profile openid" on its own.
     expect(google?.disableDefaultScope).toBe(true);
+  });
+
+  it('switches Apple on with both credentials, asking only for email (task 2.5)', () => {
+    const providers = socialProviders({
+      ...base,
+      APPLE_CLIENT_ID: 'com.guesshive.web',
+      APPLE_CLIENT_SECRET: 'h.p.s',
+    });
+    expect(Object.keys(providers)).toEqual(['apple']);
+    expect(providers.apple).toEqual({
+      clientId: 'com.guesshive.web',
+      clientSecret: 'h.p.s',
+      disableDefaultScope: true,
+      scope: ['email'],
+      disableIdTokenSignIn: true,
+    });
+  });
+
+  it('configures Google and Apple side by side', () => {
+    const providers = socialProviders({
+      ...base,
+      GOOGLE_CLIENT_ID: ID,
+      GOOGLE_CLIENT_SECRET: SECRET,
+      APPLE_CLIENT_ID: 'com.guesshive.web',
+      APPLE_CLIENT_SECRET: 'h.p.s',
+    });
+    expect(Object.keys(providers).sort()).toEqual(['apple', 'google']);
+  });
+
+  it.each([
+    ['only the Apple id', { APPLE_CLIENT_ID: 'com.guesshive.web' }],
+    ['only the Apple secret', { APPLE_CLIENT_SECRET: 'h.p.s' }],
+  ])('configures no provider with %s (loadEnv refuses this)', (_l, half) => {
+    expect(socialProviders({ ...base, ...half })).toEqual({});
   });
 
   it('returns a fresh object on every call', () => {
@@ -145,11 +180,63 @@ describe('withoutProviderTokens (task 2.4)', () => {
     });
   });
 
+  it('keeps the Apple refresh token on create and nulls the other tokens (task 2.5)', () => {
+    expect(
+      withoutProviderTokens({ providerId: 'apple', accountId: 's', ...tokens }, 'create'),
+    ).toEqual({
+      providerId: 'apple',
+      accountId: 's',
+      accessToken: null,
+      refreshToken: tokens.refreshToken,
+      idToken: null,
+      accessTokenExpiresAt: null,
+      refreshTokenExpiresAt: null,
+    });
+  });
+
+  it('stores null for an Apple account created without a refresh token', () => {
+    expect(withoutProviderTokens({ providerId: 'apple' }, 'create')).toHaveProperty(
+      'refreshToken',
+      null,
+    );
+  });
+
+  it('keeps the Apple refresh token on an update that names Apple', () => {
+    expect(
+      withoutProviderTokens(
+        { providerId: 'apple', refreshToken: tokens.refreshToken, idToken: tokens.idToken },
+        'update',
+      ),
+    ).toEqual({ providerId: 'apple', refreshToken: tokens.refreshToken, idToken: null });
+  });
+
+  it('drops a refresh token on an update without providerId, and for any other provider', () => {
+    expect(withoutProviderTokens({ refreshToken: tokens.refreshToken }, 'update')).toEqual({
+      refreshToken: null,
+    });
+    for (const providerId of ['google', 'credential', 'Apple', 'apple ']) {
+      expect(
+        withoutProviderTokens({ providerId, refreshToken: tokens.refreshToken }, 'create'),
+      ).toHaveProperty('refreshToken', null);
+    }
+  });
+
   it('does not mutate its input', () => {
     const account = { providerId: 'google', ...tokens };
     const snapshot = { ...account };
     withoutProviderTokens(account, 'create');
     withoutProviderTokens(account, 'update');
     expect(account).toEqual(snapshot);
+  });
+});
+
+describe('oauthCallbackUserDropPlugin (task 2.5)', () => {
+  const plugin = oauthCallbackUserDropPlugin();
+  const hook = plugin.hooks.before[0];
+
+  it('matches only the OAuth callback route', () => {
+    expect(hook?.matcher({ path: '/callback/:id' })).toBe(true);
+    expect(hook?.matcher({ path: '/sign-in/social' })).toBe(false);
+    expect(hook?.matcher({})).toBe(false);
   });
 });

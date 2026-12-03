@@ -3,7 +3,11 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import type { ApiEnv } from '../env.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { placeholderProfile } from './placeholder-profile.js';
-import { socialSignInPolicyPlugin, withoutProviderTokens } from './social-providers.js';
+import {
+  oauthCallbackUserDropPlugin,
+  socialSignInPolicyPlugin,
+  withoutProviderTokens,
+} from './social-providers.js';
 import { sessionMaxAgePlugin } from './session-max-age.js';
 import {
   cappedSessionExpiry,
@@ -105,11 +109,16 @@ export function authOptions(prisma: PrismaClient, env: ApiEnv) {
         requireLocalEmailVerified: true,
         trustedProviders: [],
       },
-      // Never put provider tokens in a cookie (they are not stored at all).
+      // Never put provider tokens in a cookie.
       storeAccountCookie: false,
+      // The only token kept, Apple's refresh token (task 2.5), is stored encrypted with a key
+      // derived from BETTER_AUTH_SECRET (owner decision 2026-12-03). Rotating that secret makes
+      // stored Apple tokens unreadable, so revoking them on deletion would then fail.
+      encryptOAuthTokens: true,
     },
     databaseHooks: {
-      // No OAuth token is ever stored (owner decision 2026-12-03, task 2.4).
+      // No OAuth token is stored, except Apple's refresh token (owner decision 2026-12-03,
+      // tasks 2.4 and 2.5).
       account: {
         create: {
           before: (account) => Promise.resolve({ data: withoutProviderTokens(account, 'create') }),
@@ -170,6 +179,10 @@ export function authOptions(prisma: PrismaClient, env: ApiEnv) {
       ipAddress: { disableIpTracking: true },
       cookiePrefix: AUTH_COOKIE_PREFIX,
       // Explicit, because Better Auth skips both checks when NODE_ENV=test or TEST is set.
+      // Apple's callback (task 2.5) is a cross-site POST from appleid.apple.com; it passes
+      // because the browser sends no SameSite=Lax cookie with it, and Better Auth only checks
+      // the origin of requests that carry cookies. appleid.apple.com is deliberately not a
+      // trusted origin (that would also allow it as a callback URL).
       disableOriginCheck: false,
       disableCSRFCheck: false,
       // Secure cookies in production and on any https origin (e.g. a staging deploy).
@@ -213,6 +226,7 @@ export function createAuth(
       turnstilePlugin(turnstile),
       sessionMaxAgePlugin(),
       socialSignInPolicyPlugin(),
+      oauthCallbackUserDropPlugin(),
       ...(plugins ?? []),
     ],
   });
