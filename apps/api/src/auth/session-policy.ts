@@ -1,12 +1,27 @@
 const DAY_SECONDS = 24 * 60 * 60;
 
 /**
- * How long a session lasts without use (task 2.7). DRAFT value: PLAN.md open question
- * "Hoe lang blijf je ingelogd?". A `/api/auth/get-session` call (made by the web app, phase 3)
+ * How long a session lasts without use (task 2.7; owner decision 2026-12-03, PLAN.md
+ * "Sessieduur"). A `/api/auth/get-session` call (made by the web app, phase 3)
  * pushes the expiry out again (sliding), at most once per SESSION_REFRESH_SECONDS, so someone who
  * votes now and then stays signed in. Other requests never refresh (SessionMiddleware).
  */
 export const SESSION_TTL_SECONDS = 30 * DAY_SECONDS;
+
+/**
+ * The longest a session can live, however active (owner decision 2026-12-03): 180 days after
+ * sign-in, then the user signs in again.
+ */
+export const SESSION_MAX_AGE_SECONDS = 180 * DAY_SECONDS;
+
+/**
+ * The expiry a refresh may set: the sliding one, but never past SESSION_MAX_AGE_SECONDS after the
+ * session was created.
+ */
+export function cappedSessionExpiry(expiresAt: Date, createdAt: Date): Date {
+  const max = createdAt.getTime() + SESSION_MAX_AGE_SECONDS * 1000;
+  return expiresAt.getTime() > max ? new Date(max) : expiresAt;
+}
 
 /** How often an active session's expiry is pushed out (at most one write per day per session). */
 export const SESSION_REFRESH_SECONDS = DAY_SECONDS;

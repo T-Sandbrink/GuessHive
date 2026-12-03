@@ -15,7 +15,11 @@ import {
   CLEANUP_SCHEDULER_ID,
 } from '../../src/auth/session-cleanup.processor.js';
 import { SessionCleanupService } from '../../src/auth/session-cleanup.service.js';
-import { SESSION_REFRESH_SECONDS, SESSION_TTL_SECONDS } from '../../src/auth/session-policy.js';
+import {
+  SESSION_MAX_AGE_SECONDS,
+  SESSION_REFRESH_SECONDS,
+  SESSION_TTL_SECONDS,
+} from '../../src/auth/session-policy.js';
 import { API_ENV } from '../../src/config/config.module.js';
 import type { ApiEnv } from '../../src/env.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
@@ -24,6 +28,7 @@ import { QUEUE_NAMES, QUEUE_PREFIX } from '../../src/queue/queue.constants.js';
 import { RATE_LIMIT_KEY_PREFIX } from '../../src/rate-limit/rate-limit.constants.js';
 import { testRedisUrl } from './test-db-url.js';
 import { createTestPrisma, resetDatabase } from './test-db.js';
+import { PASS_TURNSTILE, TURNSTILE_OK } from './turnstile-fake.js';
 
 const TRUSTED_ORIGIN = 'http://localhost:5173';
 const EVIL_ORIGIN = 'https://evil.example';
@@ -91,7 +96,7 @@ async function startApp(workersEnabled: boolean): Promise<NestExpressApplication
     .useFactory({
       inject: [PrismaService, API_ENV],
       factory: (client: PrismaService, env: ApiEnv) =>
-        createAuth(client, env, { emailAndPassword: { enabled: true } }),
+        createAuth(client, env, { emailAndPassword: { enabled: true } }, PASS_TURNSTILE),
     })
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
@@ -132,7 +137,7 @@ describe('sessions over HTTP (task 2.7)', () => {
     const email = uniqueEmail();
     const res = await request(app.getHttpServer())
       .post('/api/auth/sign-up/email')
-      .set('Origin', TRUSTED_ORIGIN)
+      .set({ Origin: TRUSTED_ORIGIN, ...TURNSTILE_OK })
       .send({ email, password: PASSWORD, name: 'Jan' });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
@@ -188,7 +193,7 @@ describe('sessions over HTTP (task 2.7)', () => {
       const email = uniqueEmail();
       const res = await request(app.getHttpServer())
         .post('/api/auth/sign-up/email')
-        .set('Origin', TRUSTED_ORIGIN)
+        .set({ Origin: TRUSTED_ORIGIN, ...TURNSTILE_OK })
         .send({ email, password: PASSWORD, name: 'Jan' })
         .expect(200);
       const header = sessionSetCookie(res) ?? '';
@@ -261,6 +266,37 @@ describe('sessions over HTTP (task 2.7)', () => {
       expect(res.status).toBeLessThan(500);
       expect((await sessionByCookie(cookie))?.expiresAt.getTime()).toBe(old.getTime());
       expect(sessionSetCookie(res)).toBeUndefined();
+    });
+
+    it('never pushes the expiry past 180 days after sign-in', async () => {
+      const { cookie, userId } = await signUp();
+      const createdAt = new Date(Date.now() - (SESSION_MAX_AGE_SECONDS - 10 * 86_400) * 1000);
+      const old = new Date(Date.now() + TTL_MS - REFRESH_MS - SLACK_MS);
+      await prisma.session.updateMany({ where: { userId }, data: { createdAt, expiresAt: old } });
+      const res = await request(app.getHttpServer())
+        .get('/api/auth/get-session')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect((res.body as { user: { id: string } }).user.id).toBe(userId);
+      // 10 days left of the 180, not the sliding 30.
+      expect((await sessionByCookie(cookie))?.expiresAt.getTime()).toBe(
+        createdAt.getTime() + SESSION_MAX_AGE_SECONDS * 1000,
+      );
+    });
+
+    it('ends a session at 180 days, however active', async () => {
+      const { cookie, userId } = await signUp();
+      const createdAt = new Date(Date.now() - SESSION_MAX_AGE_SECONDS * 1000 - 1000);
+      const old = new Date(Date.now() + TTL_MS - REFRESH_MS - SLACK_MS);
+      await prisma.session.updateMany({ where: { userId }, data: { createdAt, expiresAt: old } });
+      // The refresh caps the expiry into the past; from then on the session is gone.
+      await request(app.getHttpServer()).get('/api/auth/get-session').set('Cookie', cookie);
+      expect((await sessionByCookie(cookie))?.expiresAt.getTime() ?? 0).toBeLessThan(Date.now());
+      const again = await request(app.getHttpServer())
+        .get('/api/auth/get-session')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(again.body).toBeNull();
     });
 
     it('does not revive an expired session', async () => {
