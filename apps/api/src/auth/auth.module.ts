@@ -25,7 +25,7 @@ import { SessionMiddleware } from './session.middleware.js';
         env: ApiEnv,
         settings: SettingsService,
         mail: MailService,
-      ) => createAuth(prisma, env, settings, emailPasswordMethod(mail)),
+      ) => createAuth(prisma, env, { settings }, emailPasswordMethod(mail)),
     },
   ],
   exports: [AUTH],

@@ -135,9 +135,14 @@ describe('mail templates (task 2.2)', () => {
     }
   });
 
-  it('promises one hour in the reset copy, matching the link lifetimes', () => {
+  it('promises 24 hours in the confirmation copy, matching the link lifetime', () => {
+    expect(VERIFY_LINK_TTL_SECONDS).toBe(24 * 3600);
+    expect(verifyEmailMessage(TO, 'nl', URL_PLAIN).text).toContain('24 uur');
+    expect(verifyEmailMessage(TO, 'en', URL_PLAIN).text).toContain('24 hours');
+  });
+
+  it('promises one hour in the reset copy, matching the link lifetime', () => {
     expect(RESET_LINK_TTL_SECONDS).toBe(3600);
-    expect(VERIFY_LINK_TTL_SECONDS).toBe(3600);
     expect(resetPasswordMessage(TO, 'nl', URL_PLAIN).text).toContain('een uur');
     expect(resetPasswordMessage(TO, 'en', URL_PLAIN).text).toContain('one hour');
   });

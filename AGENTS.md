@@ -193,6 +193,7 @@ Rules:
 - Commit messages follow Conventional Commits (`feat(votes): cast single-choice vote`, `fix(web): ...`, `test(api): ...`, `chore: ...`, `docs: ...`) and end with the trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Before every merge, `pnpm lint`, `pnpm typecheck` and `pnpm test` must pass on the source branch.
 - Never force-push, never rewrite history that has been pushed, and never commit secrets or `.env` files.
+- **Interim merges**: only when the owner asks in chat, reviewed work that is already merged into a phase branch may go to `main` before the phase gate (`--no-ff`, no `phase-N-done` tag), after `pnpm lint`, `pnpm typecheck` and `pnpm test` pass. Unreviewed task branches never go to `main`.
 - **Pushing** to GitHub (`origin`) is approved by the owner. Push task and phase branches after each merge into them, and push `main` plus the `phase-N-done` tag right after a phase merge. Never push `main` at any other time.
 - **Planning-phase exception**: before phase 0 starts, and while building is off, planning-document changes (PLAN.md, AGENTS.md, `.claude/agents/`) made at the owner's request may be committed and pushed directly to `main`.
 
@@ -439,6 +440,7 @@ Agents are not lawyers. When a feature processes personal data in a new way, fla
 ## 10. i18n rules
 
 - No hard-coded user-facing strings in components or api error messages. Use Paraglide message keys.
+- Exception: email texts (and later notification texts) are built in the api, which has no Paraglide. They live in a typed nl/en catalog in `apps/api/src/mail/templates.ts`, where the compiler enforces both languages (owner decision, 2026-12-03).
 - Every new key is added to **both** `nl` and `en` in the same change.
 - **UI language** (interface) and **content language** (question text) are separate concepts. Questions have translations (`QuestionTranslation`) and a `defaultLocale`. Fall back to `defaultLocale` when a translation is missing.
 - Format numbers, percentages and dates with `Intl` and the active locale.

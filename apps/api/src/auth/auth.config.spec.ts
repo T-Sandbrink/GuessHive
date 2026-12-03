@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiEnv } from '../env.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
-import { DISABLED_AUTH_PATHS, createAuth } from './auth.config.js';
+import { type AuthDeps, DISABLED_AUTH_PATHS, createAuth } from './auth.config.js';
 import { emailPasswordMethod } from './email-password.js';
 import { PASSWORD_FIELDS, type PasswordSettings } from './password-policy.js';
 
@@ -14,17 +14,36 @@ const env = {
 // Never queried: these tests only read the resolved options.
 const prisma = {} as PrismaClient;
 const settings: PasswordSettings = { get: vi.fn().mockResolvedValue(12) } as PasswordSettings;
+/** Never calls Cloudflare: these tests only read the resolved options. */
+const deps: AuthDeps = { settings, turnstile: () => Promise.resolve({ ok: true }) };
+
+/** Plugin ids in the order Better Auth runs their hooks. */
+const pluginIds = (auth: { options: { plugins: readonly { id: string }[] } }) =>
+  auth.options.plugins.map((p) => p.id);
 
 describe('createAuth (task 2.1)', () => {
+  it('always runs the Turnstile check first, then the password policy, then extension plugins', () => {
+    expect(pluginIds(createAuth(prisma, env, deps))).toEqual([
+      'guesshive-turnstile',
+      'guesshive-password-policy',
+    ]);
+    const extra = { id: 'extra' };
+    expect(pluginIds(createAuth(prisma, env, deps, { plugins: [extra] }))).toEqual([
+      'guesshive-turnstile',
+      'guesshive-password-policy',
+      'extra',
+    ]);
+  });
+
   it('enables only the extensions it is given', () => {
-    const auth = createAuth(prisma, env, settings, { emailAndPassword: { enabled: true } });
+    const auth = createAuth(prisma, env, deps, { emailAndPassword: { enabled: true } });
     expect(auth.options.emailAndPassword?.enabled).toBe(true);
-    expect(createAuth(prisma, env, settings).options.emailAndPassword).toBeUndefined();
+    expect(createAuth(prisma, env, deps).options.emailAndPassword).toBeUndefined();
   });
 
   it('cannot override the base options through the extensions argument', () => {
-    const base = createAuth(prisma, env, settings).options;
-    const auth = createAuth(prisma, env, settings, {
+    const base = createAuth(prisma, env, deps).options;
+    const auth = createAuth(prisma, env, deps, {
       emailAndPassword: { enabled: true },
       advanced: { disableOriginCheck: true, disableCSRFCheck: true, cookiePrefix: 'evil' },
       databaseHooks: {},
@@ -42,7 +61,8 @@ describe('createAuth (task 2.1)', () => {
     expect(auth.options.databaseHooks.user.update.before).toBeTypeOf('function');
     expect(auth.options.databaseHooks.user.create.before).toBeTypeOf('function');
     expect(auth.options.databaseHooks.session.create.before).toBeTypeOf('function');
-    expect(auth.options.hooks.before).toBeTypeOf('function');
+    expect(pluginIds(auth)).toEqual(base.plugins.map((p) => p.id));
+    expect((auth.options as { hooks?: unknown }).hooks).toBeUndefined();
     expect(auth.options.trustedOrigins).toEqual(['http://localhost:5173']);
     expect(auth.options.secret).toBe(env.BETTER_AUTH_SECRET);
     expect(auth.options.user.fields).toEqual({ name: 'displayUsername', image: 'avatarUrl' });
@@ -64,32 +84,24 @@ describe('createAuth (task 2.1)', () => {
   });
 
   it('keeps origin and CSRF checks on and secure cookies in production', () => {
-    const prod = createAuth(prisma, { ...env, NODE_ENV: 'production' }, settings).options.advanced;
+    const prod = createAuth(prisma, { ...env, NODE_ENV: 'production' }, deps).options.advanced;
     expect(prod.disableOriginCheck).toBe(false);
     expect(prod.useSecureCookies).toBe(true);
-    expect(createAuth(prisma, env, settings).options.advanced.useSecureCookies).toBe(false);
+    expect(createAuth(prisma, env, deps).options.advanced.useSecureCookies).toBe(false);
   });
 });
 
 describe('createAuth with email + password (task 2.2)', () => {
-  it('always installs the password policy as the before hook', () => {
-    expect(createAuth(prisma, env, settings).options.hooks.before).toBeTypeOf('function');
-    const auth = createAuth(
-      prisma,
-      env,
-      settings,
-      emailPasswordMethod({ sendInBackground: vi.fn() }),
-    );
-    expect(auth.options.hooks.before).toBeTypeOf('function');
+  it('always installs the password policy, after the Turnstile check', () => {
+    const auth = createAuth(prisma, env, deps, emailPasswordMethod({ sendInBackground: vi.fn() }));
+    expect(pluginIds(auth).slice(0, 2)).toEqual([
+      'guesshive-turnstile',
+      'guesshive-password-policy',
+    ]);
   });
 
   it('passes the email + password options through', () => {
-    const auth = createAuth(
-      prisma,
-      env,
-      settings,
-      emailPasswordMethod({ sendInBackground: vi.fn() }),
-    );
+    const auth = createAuth(prisma, env, deps, emailPasswordMethod({ sendInBackground: vi.fn() }));
     expect(auth.options.emailAndPassword).toMatchObject({
       enabled: true,
       minPasswordLength: 8,
@@ -101,8 +113,9 @@ describe('createAuth with email + password (task 2.2)', () => {
 
   it('reads the minimum length through the settings it was given', async () => {
     const get = vi.fn().mockResolvedValue(30);
-    const auth = createAuth(prisma, env, { get } as PasswordSettings);
-    const hook = auth.options.hooks.before as unknown as (ctx: {
+    const auth = createAuth(prisma, env, { settings: { get } as PasswordSettings });
+    const plugin = auth.options.plugins.find((p) => p.id === 'guesshive-password-policy');
+    const hook = plugin?.hooks?.before?.[0]?.handler as unknown as (ctx: {
       path: string;
       body: unknown;
     }) => Promise<unknown>;
@@ -121,12 +134,7 @@ function bodyKeys(endpoint: unknown): string[] {
 }
 
 describe('every Better Auth endpoint that takes a password (task 2.2)', () => {
-  const auth = createAuth(
-    prisma,
-    env,
-    settings,
-    emailPasswordMethod({ sendInBackground: vi.fn() }),
-  );
+  const auth = createAuth(prisma, env, deps, emailPasswordMethod({ sendInBackground: vi.fn() }));
   const endpoints = Object.values(auth.api as Record<string, unknown>).map((endpoint) => {
     const e = endpoint as { path?: string; options?: { metadata?: { SERVER_ONLY?: boolean } } };
     return {
@@ -181,7 +189,7 @@ describe('Better Auth logging and account linking (task 2.2)', () => {
     level: string;
     log: (level: 'debug' | 'info' | 'warn' | 'error', message: string, ...args: unknown[]) => void;
   };
-  const logger = () => createAuth(prisma, env, settings).options.logger as unknown as AuthLogger;
+  const logger = () => createAuth(prisma, env, deps).options.logger as unknown as AuthLogger;
 
   it('logs at warn and above', () => {
     expect(logger().level).toBe('warn');
@@ -212,14 +220,14 @@ describe('Better Auth logging and account linking (task 2.2)', () => {
   });
 
   it('cannot be replaced through the extensions', () => {
-    const auth = createAuth(prisma, env, settings, {
+    const auth = createAuth(prisma, env, deps, {
       logger: { level: 'debug', disabled: true },
     } as never);
     expect((auth.options.logger as unknown as AuthLogger).level).toBe('warn');
   });
 
   it('links another sign-in method only to a locally verified email', () => {
-    const { account } = createAuth(prisma, env, settings).options;
+    const { account } = createAuth(prisma, env, deps).options;
     expect(account.accountLinking).toMatchObject({
       updateUserInfoOnLink: false,
       requireLocalEmailVerified: true,

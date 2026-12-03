@@ -57,11 +57,29 @@ would not apply to the sign-in routes (review note 1.9).
 - **Rate limits.** Better Auth's own limiter is off; our Redis `RateLimitGuard` runs on the auth
   controller (stricter per-route limits in 2.10).
 - **Telemetry** of Better Auth is off.
+- **Turnstile** (task 2.9): our own small Better Auth plugin (`apps/api/src/auth/turnstile.ts`),
+  always first in `createAuth`, with a `hooks.before` matched on Better Auth's own endpoint path
+  (`/sign-up/email`, `/sign-in/magic-link`), so casing or `..` in the request path cannot skip it.
+  Not Better Auth's `captcha` plugin: that one matches the raw request path, can send the visitor's
+  IP to Cloudflare and does not use our error codes. The token comes in the `x-turnstile-token`
+  header; hostname and action are checked; Cloudflare unreachable fails closed (503). Only the
+  `BETTER_AUTH_URL` host is accepted, so the widget must be served there (not on a preview
+  domain or a second hostname).
+- **Password policy** (task 2.2): the admin-set minimum length (`auth.passwordMinLength`) is a
+  second small plugin, right after the Turnstile one. Neither is a top-level `hooks.before`:
+  Better Auth runs that before every plugin hook, so a too-short password would answer before
+  a missing bot check. `createAuth(prisma, env, { settings, turnstile }, extensions)` installs
+  both; extensions only add sign-in methods and plugins after them.
+- **Email confirmation first** (task 2.2, owner decision 2026-12-03): email + password sign-in
+  waits for the confirmation link (`requireEmailVerification`; the link signs in and works 24
+  hours). Sign-up always answers `{ status: true }` (plugin `guesshive-neutral-sign-up`), since
+  Better Auth's made-up user for an existing address differs from a real one and would still
+  reveal it.
 
 ## Consequences
 
 - One small adapter layer to maintain when Better Auth changes its handler or session API.
-- Better Auth answers `/api/auth/*` with its own error codes (e.g. `USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL`), not
+- Better Auth answers `/api/auth/*` with its own error codes (e.g. `EMAIL_NOT_VERIFIED`), not
   our `ApiErrorBody`; the web app (phase 3) maps those codes to Paraglide messages.
 - The Prisma adapter supports Prisma 5–7: do not upgrade Prisma to 8 before Better Auth supports
   it.

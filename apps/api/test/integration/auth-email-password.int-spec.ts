@@ -4,9 +4,15 @@ import { Redis } from 'ioredis';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
+import { createAuth } from '../../src/auth/auth.config.js';
+import { AUTH } from '../../src/auth/auth.constants.js';
+import { SIGN_UP_RESPONSE, emailPasswordMethod } from '../../src/auth/email-password.js';
+import { API_ENV } from '../../src/config/config.module.js';
+import type { ApiEnv } from '../../src/env.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { MailMessage } from '../../src/mail/mail.service.js';
 import { MailService } from '../../src/mail/mail.service.js';
+import { PrismaService } from '../../src/prisma/prisma.service.js';
 import { RATE_LIMIT_KEY_PREFIX } from '../../src/rate-limit/rate-limit.constants.js';
 import {
   SETTINGS_CACHE_PREFIX,
@@ -15,6 +21,7 @@ import {
 } from '../../src/settings/settings.service.js';
 import { testRedisUrl } from './test-db-url.js';
 import { createTestPrisma, resetDatabase } from './test-db.js';
+import { PASS_TURNSTILE, TURNSTILE_OK } from './turnstile-fake.js';
 
 /** The web origin Better Auth trusts in tests (the BETTER_AUTH_URL default). */
 const ORIGIN = 'http://localhost:5173';
@@ -33,6 +40,16 @@ function uniqueEmail(): string {
   counter += 1;
   return `mailflow${String(counter)}@guesshive.test`;
 }
+
+/**
+ * The AUTH provider as AuthModule builds it, with a Turnstile check that always passes (task
+ * 2.9 has its own tests) and the given mail service.
+ */
+const authWithPassingTurnstile = {
+  inject: [PrismaService, API_ENV, SettingsService, MailService],
+  factory: (client: PrismaService, env: ApiEnv, settings: SettingsService, mail: MailService) =>
+    createAuth(client, env, { settings, turnstile: PASS_TURNSTILE }, emailPasswordMethod(mail)),
+};
 
 /** The first link in a message's plain text. */
 function linkOf(message: MailMessage): URL {
@@ -75,9 +92,40 @@ describe('email + password sign-in (task 2.2)', () => {
   ): Promise<{ res: request.Response; email: string }> {
     const res = await request(server())
       .post('/api/auth/sign-up/email')
-      .set({ Origin: ORIGIN, ...headers })
+      .set({ Origin: ORIGIN, ...TURNSTILE_OK, ...headers })
       .send({ email, password, name: 'Jan' });
     return { res, email };
+  }
+
+  /** The verification link from the latest confirmation mail to this address. */
+  async function verificationLinkFor(email: string): Promise<URL> {
+    await vi.waitFor(() => {
+      expect(mailsTo(email).some((m) => linkOf(m).pathname.endsWith('/verify-email'))).toBe(true);
+    });
+    const message = mailsTo(email)
+      .filter((m) => linkOf(m).pathname.endsWith('/verify-email'))
+      .at(-1) as MailMessage;
+    return linkOf(message);
+  }
+
+  /** Opens the link from the confirmation mail; that also signs in. */
+  async function verify(email: string): Promise<request.Response> {
+    const link = await verificationLinkFor(email);
+    return request(server()).get(`${link.pathname}${link.search}`);
+  }
+
+  /** A signed-up, confirmed account and the session cookie confirming it gave. */
+  async function verifiedUser(
+    email = uniqueEmail(),
+    password = PASSWORD,
+    headers: Record<string, string> = {},
+  ): Promise<{ email: string; cookie: string }> {
+    const { res } = await signUp(email, password, headers);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const verified = await verify(email);
+    const cookie = sessionCookieOf(verified.headers['set-cookie']);
+    expect(cookie).toBeDefined();
+    return { email, cookie: cookie ?? '' };
   }
 
   async function signIn(email: string, password: string): Promise<request.Response> {
@@ -102,6 +150,8 @@ describe('email + password sign-in (task 2.2)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MailService)
       .useValue(mail)
+      .overrideProvider(AUTH)
+      .useFactory(authWithPassingTurnstile)
       .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
     app.useLogger(false);
@@ -134,12 +184,25 @@ describe('email + password sign-in (task 2.2)', () => {
   });
 
   describe('sign-up', () => {
-    it('creates the account with a 12+ character password and signs in', async () => {
+    it('creates an unconfirmed account with a 12+ character password, without signing in', async () => {
       const { res, email } = await signUp(undefined, 'x'.repeat(12));
       expect(res.status, JSON.stringify(res.body)).toBe(200);
-      expect(sessionCookieOf(res.headers['set-cookie'])).toBeDefined();
+      expect(res.body).toEqual(SIGN_UP_RESPONSE);
+      expect(sessionCookieOf(res.headers['set-cookie'])).toBeUndefined();
       const user = await prisma.user.findUniqueOrThrow({ where: { email } });
       expect(user.emailVerified).toBe(false);
+      expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
+    });
+
+    it('refuses a sign-up without a Turnstile token before anything else', async () => {
+      const email = uniqueEmail();
+      const res = await request(server())
+        .post('/api/auth/sign-up/email')
+        .set('Origin', ORIGIN)
+        .send({ email, password: 'short', name: 'Jan' });
+      expect(res.status).toBe(400);
+      expect((res.body as { code: string }).code).toBe('TURNSTILE_REQUIRED');
+      expect(await prisma.user.count({ where: { email } })).toBe(0);
     });
 
     it.each([
@@ -197,22 +260,35 @@ describe('email + password sign-in (task 2.2)', () => {
       expect(await prisma.user.count({ where: { email: nineteen.email } })).toBe(0);
     });
 
-    it('answers an existing email with 422 USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL (option A, owner decision pending)', async () => {
-      const { email } = await signUp();
-      sent.length = 0;
-      const again = await signUp(email, 'another-long-password');
-      // Documents today's behaviour: it reveals that the address has an account. If the owner
-      // picks the enumeration-safe option, this test must change with it.
-      expect(again.res.status).toBe(422);
-      expect((again.res.body as { code: string }).code).toBe(
-        'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL',
-      );
-      expect(sessionCookieOf(again.res.headers['set-cookie'])).toBeUndefined();
-      expect(await prisma.user.count({ where: { email } })).toBe(1);
-      // The first password still works, and no second verification mail was sent.
-      expect((await signIn(email, PASSWORD)).status).toBe(200);
-      expect(mailsTo(email)).toHaveLength(0);
-    });
+    it.each([
+      ['an unconfirmed', false],
+      ['a confirmed', true],
+    ])(
+      'answers %s existing address exactly like a new one, without changing it',
+      async (_label, confirmed) => {
+        const { email } = await signUp();
+        if (confirmed) {
+          await verify(email);
+        }
+        sent.length = 0;
+        const again = await signUp(email, 'another-long-password');
+        const fresh = await signUp(undefined, 'another-long-password');
+        expect(again.res.status).toBe(200);
+        expect(again.res.body).toEqual(fresh.res.body);
+        expect(again.res.body).toEqual(SIGN_UP_RESPONSE);
+        expect(sessionCookieOf(again.res.headers['set-cookie'])).toBeUndefined();
+        expect(await prisma.user.count({ where: { email } })).toBe(1);
+        // No mail to the existing address; the first password stays.
+        await vi.waitFor(() => {
+          expect(mailsTo(fresh.email)).toHaveLength(1);
+        });
+        expect(mailsTo(email)).toHaveLength(0);
+        if (confirmed) {
+          expect((await signIn(email, PASSWORD)).status).toBe(200);
+          expect((await signIn(email, 'another-long-password')).status).toBe(401);
+        }
+      },
+    );
 
     it('refuses a password over 128 characters', async () => {
       const { res, email } = await signUp(undefined, 'x'.repeat(129));
@@ -227,21 +303,21 @@ describe('email + password sign-in (task 2.2)', () => {
   });
 
   describe('sign-in', () => {
-    it('signs in with the right password', async () => {
-      const { email } = await signUp();
+    it('signs in with the right password once the address is confirmed', async () => {
+      const { email } = await verifiedUser();
       const res = await signIn(email, PASSWORD);
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       expect(sessionCookieOf(res.headers['set-cookie'])).toBeDefined();
     });
 
     it('signs in with the email in another case', async () => {
-      const { email } = await signUp();
+      const { email } = await verifiedUser();
       const res = await signIn(email.toUpperCase(), PASSWORD);
       expect(res.status).toBe(200);
     });
 
     it('gives the same generic error for a wrong password and an unknown email', async () => {
-      const { email } = await signUp();
+      const { email } = await verifiedUser();
       const wrong = await signIn(email, 'not-the-right-password');
       const unknown = await signIn('nobody-here@guesshive.test', PASSWORD);
       expect(wrong.status).toBe(401);
@@ -256,36 +332,53 @@ describe('email + password sign-in (task 2.2)', () => {
       const admin = await signUp();
       const adminId = (await prisma.user.findUniqueOrThrow({ where: { email: admin.email } })).id;
       await settings.update(SETTING, 8, adminId);
-      const { email } = await signUp(undefined, 'shortpw1');
+      const { email } = await verifiedUser(undefined, 'shortpw1');
       await settings.update(SETTING, 16, adminId);
       expect((await signIn(email, 'shortpw1')).status).toBe(200);
     });
 
-    it('signs in without a verified email (verification is not required)', async () => {
+    it('refuses an unconfirmed address with 403 EMAIL_NOT_VERIFIED, only after the right password', async () => {
       const { email } = await signUp();
-      expect((await prisma.user.findUniqueOrThrow({ where: { email } })).emailVerified).toBe(false);
-      expect((await signIn(email, PASSWORD)).status).toBe(200);
+      await verificationLinkFor(email);
+      const right = await signIn(email, PASSWORD);
+      expect(right.status).toBe(403);
+      expect((right.body as { code: string }).code).toBe('EMAIL_NOT_VERIFIED');
+      expect(sessionCookieOf(right.headers['set-cookie'])).toBeUndefined();
+      // A wrong password gets the generic answer, so this reveals nothing to a guesser.
+      const wrong = await signIn(email, 'not-the-right-password');
+      expect(wrong.status).toBe(401);
+      expect((wrong.body as { code: string }).code).toBe('INVALID_EMAIL_OR_PASSWORD');
+      expect(await prisma.session.count({ where: { user: { email } } })).toBe(0);
     });
   });
 
   describe('email verification', () => {
-    it('sets emailVerified with the link from the mail', async () => {
+    it('sets emailVerified with the link from the mail, and signs in', async () => {
       const { email } = await signUp();
-      await vi.waitFor(() => {
-        expect(mailsTo(email)).toHaveLength(1);
-      });
-      const link = linkOf(mailsTo(email)[0] as MailMessage);
-      const res = await request(server()).get(`${link.pathname}${link.search}`);
+      const res = await verify(email);
       expect(res.status).toBeLessThan(400);
       expect((await prisma.user.findUniqueOrThrow({ where: { email } })).emailVerified).toBe(true);
+      const cookie = sessionCookieOf(res.headers['set-cookie']);
+      expect(cookie).toBeDefined();
+      const session = await request(server())
+        .get('/api/auth/get-session')
+        .set('Cookie', cookie ?? '');
+      expect((session.body as { user: { email: string } }).user.email).toBe(email);
+      expect((await signIn(email, PASSWORD)).status).toBe(200);
+    });
+
+    it('issues a link that works for 24 hours', async () => {
+      const { email } = await signUp();
+      const token = (await verificationLinkFor(email)).searchParams.get('token') ?? '';
+      const payload = JSON.parse(
+        Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'),
+      ) as { iat: number; exp: number };
+      expect(payload.exp - payload.iat).toBe(24 * 60 * 60);
     });
 
     it('refuses a tampered token and leaves the address unverified', async () => {
       const { email } = await signUp();
-      await vi.waitFor(() => {
-        expect(mailsTo(email)).toHaveLength(1);
-      });
-      const link = linkOf(mailsTo(email)[0] as MailMessage);
+      const link = await verificationLinkFor(email);
       link.searchParams.set('token', `${link.searchParams.get('token') ?? ''}x`);
       await request(server()).get(`${link.pathname}${link.search}`);
       expect((await prisma.user.findUniqueOrThrow({ where: { email } })).emailVerified).toBe(false);
@@ -316,7 +409,7 @@ describe('email + password sign-in (task 2.2)', () => {
     }
 
     it('answers an existing and an unknown email the same way, and mails only the first', async () => {
-      const { email } = await signUp();
+      const { email } = await verifiedUser();
       sent.length = 0;
       const known = await requestReset(email);
       const unknown = await requestReset('nobody-here@guesshive.test');
@@ -333,15 +426,16 @@ describe('email + password sign-in (task 2.2)', () => {
       ['nl', 'nl-NL', 'Kies een nieuw wachtwoord voor GuessHive'],
       ['en', 'en-US', 'Choose a new GuessHive password'],
     ])('mails the reset link in the user locale (%s)', async (_locale, acceptLanguage, subject) => {
-      const { email } = await signUp(undefined, PASSWORD, { 'Accept-Language': acceptLanguage });
+      const { email } = await verifiedUser(undefined, PASSWORD, {
+        'Accept-Language': acceptLanguage,
+      });
       await requestReset(email);
       const { message } = await resetTokenFor(email);
       expect(message.subject).toBe(subject);
     });
 
     it('sets the new password with the token from the mail and revokes every session', async () => {
-      const { res: signUpRes, email } = await signUp();
-      const first = sessionCookieOf(signUpRes.headers['set-cookie']);
+      const { email, cookie: first } = await verifiedUser();
       const second = sessionCookieOf((await signIn(email, PASSWORD)).headers['set-cookie']);
       expect(await prisma.session.count({ where: { user: { email } } })).toBe(2);
 
@@ -365,7 +459,7 @@ describe('email + password sign-in (task 2.2)', () => {
     });
 
     it('can use a token only once', async () => {
-      const { email } = await signUp();
+      const { email } = await verifiedUser();
       await requestReset(email);
       const { token } = await resetTokenFor(email);
       const once = await request(server())
@@ -382,7 +476,7 @@ describe('email + password sign-in (task 2.2)', () => {
     });
 
     it('refuses a too short newPassword with PASSWORD_TOO_SHORT and keeps the token and password', async () => {
-      const { email } = await signUp();
+      const { email } = await verifiedUser();
       await requestReset(email);
       const { token } = await resetTokenFor(email);
       const res = await request(server())
@@ -409,7 +503,7 @@ describe('email + password sign-in (task 2.2)', () => {
     });
 
     it('stores the reset token hashed, never as sent in the mail', async () => {
-      const { email } = await signUp();
+      const { email } = await verifiedUser();
       await requestReset(email);
       const { token } = await resetTokenFor(email);
       const rows = await prisma.verification.findMany();
@@ -419,8 +513,7 @@ describe('email + password sign-in (task 2.2)', () => {
 
   describe('change password', () => {
     it('refuses a too short newPassword with PASSWORD_TOO_SHORT', async () => {
-      const { res: up } = await signUp();
-      const cookie = sessionCookieOf(up.headers['set-cookie']) ?? '';
+      const { cookie } = await verifiedUser();
       const res = await request(server())
         .post('/api/auth/change-password')
         .set({ Origin: ORIGIN, Cookie: cookie })
@@ -433,8 +526,7 @@ describe('email + password sign-in (task 2.2)', () => {
       ['asks not to', { revokeOtherSessions: false }],
       ['does not say', {}],
     ])('always signs out the other sessions when the client %s', async (_label, extra) => {
-      const { res: up, email } = await signUp();
-      const current = sessionCookieOf(up.headers['set-cookie']) ?? '';
+      const { email, cookie: current } = await verifiedUser();
       const other = sessionCookieOf((await signIn(email, PASSWORD)).headers['set-cookie']) ?? '';
       const res = await request(server())
         .post('/api/auth/change-password')
@@ -459,8 +551,7 @@ describe('email + password sign-in (task 2.2)', () => {
     });
 
     it('refuses a wrong current password and keeps the old one', async () => {
-      const { res: up, email } = await signUp();
-      const cookie = sessionCookieOf(up.headers['set-cookie']) ?? '';
+      const { email, cookie } = await verifiedUser();
       const res = await request(server())
         .post('/api/auth/change-password')
         .set({ Origin: ORIGIN, Cookie: cookie })
@@ -494,7 +585,10 @@ describe.skipIf(!mailpitUp)('email + password with Mailpit delivery (task 2.2)',
       update: {},
       create: { code: 'NL', names: { nl: 'Nederland', en: 'Netherlands' } },
     });
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AUTH)
+      .useFactory(authWithPassingTurnstile)
+      .compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
     app.useLogger(false);
     await app.init();
@@ -521,7 +615,7 @@ describe.skipIf(!mailpitUp)('email + password with Mailpit delivery (task 2.2)',
   it('delivers the verification mail to Mailpit, and its link verifies the address', async () => {
     const res = await request(app.getHttpServer() as Parameters<typeof request>[0])
       .post('/api/auth/sign-up/email')
-      .set({ Origin: ORIGIN, 'Accept-Language': 'en' })
+      .set({ Origin: ORIGIN, 'Accept-Language': 'en', ...TURNSTILE_OK })
       .send({ email, password: PASSWORD, name: 'Jan' });
     expect(res.status).toBe(200);
     let id = '';

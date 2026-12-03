@@ -3,8 +3,9 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import type { ApiEnv } from '../env.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
-import { type PasswordSettings, passwordPolicyHook } from './password-policy.js';
+import { type PasswordSettings, passwordPolicyPlugin } from './password-policy.js';
 import { placeholderProfile } from './placeholder-profile.js';
+import { type TurnstileVerifier, createTurnstileVerifier, turnstilePlugin } from './turnstile.js';
 
 /**
  * Where Better Auth lives, on the api and (through the SvelteKit proxy, which forwards this path
@@ -66,7 +67,7 @@ export type AuthExtensions = Pick<
  * Better Auth options for GuessHive (task 2.1, ADR 0006). Sign-in methods are added by their own
  * tasks (2.2–2.5) through `AuthExtensions`.
  */
-export function authOptions(prisma: PrismaClient, env: ApiEnv, settings: PasswordSettings) {
+export function authOptions(prisma: PrismaClient, env: ApiEnv) {
   return {
     appName: 'GuessHive',
     secret: env.BETTER_AUTH_SECRET,
@@ -76,8 +77,6 @@ export function authOptions(prisma: PrismaClient, env: ApiEnv, settings: Passwor
     trustedOrigins: [env.BETTER_AUTH_URL],
     database: prismaAdapter(prisma, { provider: 'postgresql' }),
     disabledPaths: DISABLED_AUTH_PATHS,
-    // The admin-set minimum password length (auth.passwordMinLength, task 2.2).
-    hooks: { before: passwordPolicyHook(settings) },
     // Our own Redis rate limits (RateLimitGuard, task 2.10) run on the auth controller instead.
     rateLimit: { enabled: false },
     // Sessions live only in Postgres (owner, 2026-11-27): no secondaryStorage, no cookie cache,
@@ -155,21 +154,47 @@ export function authOptions(prisma: PrismaClient, env: ApiEnv, settings: Passwor
   } satisfies BetterAuthOptions;
 }
 
-/** Creates the Better Auth instance with the sign-in methods and plugins in `extensions`. */
+/** The real Turnstile check against Cloudflare, for the web origin's hostname. */
+export function defaultTurnstileVerifier(env: ApiEnv, fetchFn?: typeof fetch): TurnstileVerifier {
+  return createTurnstileVerifier({
+    secretKey: env.TURNSTILE_SECRET_KEY,
+    // One host only: the widget must be served on the BETTER_AUTH_URL host (ADR 0006).
+    expectedHostname: new URL(env.BETTER_AUTH_URL).hostname,
+    fetchFn,
+  });
+}
+
+/** Services the fixed parts of the configuration need. */
+export interface AuthDeps {
+  /** Source of the admin-set minimum password length (task 2.2). */
+  settings: PasswordSettings;
+  /** The Turnstile check (task 2.9); tests pass a fake, production uses Cloudflare. */
+  turnstile?: TurnstileVerifier;
+}
+
+/**
+ * Creates the Better Auth instance with the sign-in methods and plugins in `extensions`. The
+ * Turnstile check (task 2.9) always runs first, then the password policy (task 2.2), then any
+ * extension plugin; neither can be left out. Both are plugins, not a top-level `hooks.before`,
+ * because Better Auth runs that before every plugin hook, so a too-short password would answer
+ * before a missing Turnstile token.
+ */
 export function createAuth(
   prisma: PrismaClient,
   env: ApiEnv,
-  settings: PasswordSettings,
+  deps: AuthDeps,
   extensions: AuthExtensions = {},
 ) {
   // Only these four keys pass, even when the argument carries more at runtime.
   const { emailAndPassword, emailVerification, socialProviders, plugins } = extensions;
+  const turnstile = deps.turnstile ?? defaultTurnstileVerifier(env);
   return betterAuth({
     emailAndPassword,
     emailVerification,
     socialProviders,
-    plugins,
-    ...authOptions(prisma, env, settings),
+    ...authOptions(prisma, env),
+    // After the spread, so nothing in authOptions can replace or reorder these two.
+    plugins: [turnstilePlugin(turnstile), passwordPolicyPlugin(deps.settings), ...(plugins ?? [])],
   });
 }
 

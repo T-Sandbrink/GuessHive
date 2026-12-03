@@ -1,4 +1,5 @@
 import { APP_SETTINGS } from '@guesshive/shared';
+import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import type { SettingsService } from '../settings/settings.service.js';
 
@@ -22,7 +23,8 @@ export const PASSWORD_FIELDS: ReadonlyMap<string, string> = new Map([
 export type PasswordSettings = Pick<SettingsService, 'get'>;
 
 /**
- * Better Auth `hooks.before` that forces `revokeOtherSessions` on `/change-password` and enforces the admin-set minimum password length (task 2.2,
+ * Better Auth before-hook that forces `revokeOtherSessions` on `/change-password` and enforces
+ * the admin-set minimum password length (task 2.2,
  * `auth.passwordMinLength`, default 12). Better Auth's own minimum stays at the hard floor (8),
  * so a lower admin value can never undercut it; this hook adds the current setting on top.
  */
@@ -57,4 +59,23 @@ export function passwordPolicyHook(settings: PasswordSettings) {
     }
     return undefined;
   });
+}
+
+/**
+ * The password policy as a Better Auth plugin, registered right after the Turnstile plugin in
+ * `createAuth`, so a missing bot check answers before a too-short password (merge note 2.9).
+ */
+export function passwordPolicyPlugin(settings: PasswordSettings) {
+  return {
+    id: 'guesshive-password-policy',
+    hooks: {
+      before: [
+        {
+          matcher: (ctx: { path?: string }) =>
+            ctx.path !== undefined && PASSWORD_FIELDS.has(ctx.path),
+          handler: passwordPolicyHook(settings),
+        },
+      ],
+    },
+  } satisfies BetterAuthPlugin;
 }

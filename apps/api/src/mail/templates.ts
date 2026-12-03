@@ -2,8 +2,9 @@ import type { Locale } from '@guesshive/shared';
 import type { MailMessage } from './mail.service.js';
 
 /**
- * Email texts (task 2.2), in the UI language of the recipient. DRAFT: the owner approves the
- * wording (PLAN.md open question "Teksten van de e-mails").
+ * Email texts, in the UI language of the recipient. A typed nl/en catalog instead of Paraglide,
+ * which the api does not have; the compiler enforces both languages (owner decision 2026-12-03,
+ * AGENTS.md §10). The wording was approved by the owner on 2026-12-03.
  */
 interface MailCopy {
   subject: string;
@@ -17,14 +18,16 @@ interface MailCopy {
 
 /** How long a password-reset link works; email-password.ts configures Better Auth with it. */
 export const RESET_LINK_TTL_SECONDS = 60 * 60;
-/** How long an email-confirmation link works (open question on the email texts). */
-export const VERIFY_LINK_TTL_SECONDS = 60 * 60;
+/** How long an email-confirmation link works (owner decision 2026-12-03: 24 hours, said in the mail). */
+export const VERIFY_LINK_TTL_SECONDS = 24 * 60 * 60;
+
+// The copy promises 24 hours; VERIFY_LINK_TTL_SECONDS keeps the config in step.
 
 const VERIFY_EMAIL: Record<Locale, MailCopy> = {
   nl: {
     subject: 'Bevestig je e-mailadres voor GuessHive',
     greeting: 'Hoi!',
-    body: 'Fijn dat je er bent. Bevestig even je e-mailadres, dan weet de bij dat jij het echt bent.',
+    body: 'Fijn dat je er bent. Bevestig even je e-mailadres, dan weet de bij dat jij het echt bent. De link is 24 uur geldig.',
     button: 'E-mailadres bevestigen',
     fallback: 'Werkt de knop niet? Kopieer dan deze link in je browser:',
     ignore: 'Heb je geen account bij GuessHive gemaakt? Dan kun je deze mail negeren.',
@@ -33,7 +36,7 @@ const VERIFY_EMAIL: Record<Locale, MailCopy> = {
   en: {
     subject: 'Confirm your email address for GuessHive',
     greeting: 'Hi!',
-    body: "Great to have you! Confirm your email address so the bee knows it's really you.",
+    body: "Great to have you! Confirm your email address so the bee knows it's really you. The link works for 24 hours.",
     button: 'Confirm email address',
     fallback: 'Button not working? Copy this link into your browser:',
     ignore: "If you didn't create a GuessHive account, you can ignore this email.",

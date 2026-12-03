@@ -38,23 +38,29 @@ describe('emailPasswordMethod (task 2.2)', () => {
       enabled: true,
       minPasswordLength: 8,
       maxPasswordLength: 128,
-      requireEmailVerification: false,
-      autoSignIn: true,
+      requireEmailVerification: true,
+      autoSignIn: false,
       revokeSessionsOnPasswordReset: true,
       resetPasswordTokenExpiresIn: RESET_LINK_TTL_SECONDS,
     });
-    expect(REQUIRE_EMAIL_VERIFICATION).toBe(false);
+    expect(REQUIRE_EMAIL_VERIFICATION).toBe(true);
     expect(emailVerification).toMatchObject({
       sendOnSignUp: true,
       autoSignInAfterVerification: true,
       expiresIn: VERIFY_LINK_TTL_SECONDS,
     });
     expect(RESET_LINK_TTL_SECONDS).toBe(3600);
-    expect(VERIFY_LINK_TTL_SECONDS).toBe(3600);
+    expect(VERIFY_LINK_TTL_SECONDS).toBe(24 * 3600);
   });
 
-  it('only sets sign-in method keys, no plugins or providers', () => {
-    expect(Object.keys(setup().method).sort()).toEqual(['emailAndPassword', 'emailVerification']);
+  it('sets only its sign-in keys and the neutral sign-up plugin, no providers', () => {
+    const { method } = setup();
+    expect(Object.keys(method).sort()).toEqual([
+      'emailAndPassword',
+      'emailVerification',
+      'plugins',
+    ]);
+    expect(method.plugins?.map((p) => p.id)).toEqual(['guesshive-neutral-sign-up']);
   });
 
   it.each([
