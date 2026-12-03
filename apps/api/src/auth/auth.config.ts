@@ -112,8 +112,9 @@ export function authOptions(prisma: PrismaClient, env: ApiEnv) {
       // Never put provider tokens in a cookie.
       storeAccountCookie: false,
       // The only token kept, Apple's refresh token (task 2.5), is stored encrypted with a key
-      // derived from BETTER_AUTH_SECRET (owner decision 2026-12-03). Rotating that secret makes
-      // stored Apple tokens unreadable, so revoking them on deletion would then fail.
+      // derived from BETTER_AUTH_SECRET (owner decision 2026-12-03). A hard swap of that secret
+      // makes stored Apple tokens unreadable (revoking them on deletion would then fail): rotate
+      // only through Better Auth's versioned secrets, which keep old values decryptable.
       encryptOAuthTokens: true,
     },
     databaseHooks: {

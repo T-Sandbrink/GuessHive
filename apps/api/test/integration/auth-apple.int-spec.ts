@@ -296,6 +296,85 @@ describe('Sign in with Apple (task 2.5)', () => {
     expect(await prisma.account.count({ where: { accountId: sub } })).toBe(1);
   });
 
+  function existingUser(email: string, emailVerified: boolean) {
+    counter += 1;
+    return prisma.user.create({
+      data: {
+        email,
+        emailVerified,
+        username: `bestaand${String(counter)}`,
+        displayUsername: `Bestaand${String(counter)}`,
+        countryCode: 'NL',
+        locale: 'nl',
+        timezone: 'Europe/Amsterdam',
+      },
+    });
+  }
+
+  it.each([
+    ['the string "true"', 'true'],
+    ['a boolean true', true],
+  ])(
+    'links Apple to an existing verified account (email_verified as %s), keeping only the encrypted refresh token',
+    async (_label, verified) => {
+      const { sub, email } = uniqueAppleUser();
+      const existing = await existingUser(email, true);
+      refreshToken = 'r.apple-refresh-linked';
+      const usersBefore = await prisma.user.count();
+      const { res } = await signInWithApple({ sub, email, email_verified: verified });
+      expect(res.status).toBe(302);
+      expect(res.headers['location']).toBe('/nl');
+      expect(await prisma.user.count()).toBe(usersBefore);
+      const account = await prisma.account.findFirstOrThrow({ where: { accountId: sub } });
+      expect(account).toMatchObject({
+        userId: existing.id,
+        providerId: 'apple',
+        accessToken: null,
+        idToken: null,
+        accessTokenExpiresAt: null,
+        refreshTokenExpiresAt: null,
+      });
+      expect(
+        await symmetricDecrypt({ key: env.BETTER_AUTH_SECRET, data: account.refreshToken ?? '' }),
+      ).toBe('r.apple-refresh-linked');
+    },
+  );
+
+  it.each([
+    ['the local address is unverified', false, 'true'],
+    ['Apple says the address is unverified', true, 'false'],
+  ])('does not link when %s (account_not_linked, no account)', async (_label, local, apple) => {
+    const { sub, email } = uniqueAppleUser();
+    await existingUser(email, local);
+    const { res } = await signInWithApple({ sub, email, email_verified: apple });
+    expect(res.status).toBe(302);
+    expect(res.headers['location']).toMatch(/[?&]error=account_not_linked/);
+    expect(setCookieList(res).some((c) => c.startsWith('guesshive.session_token='))).toBe(false);
+    expect(await prisma.account.count({ where: { accountId: sub } })).toBe(0);
+  });
+
+  it('ignores a user field sent on the GET callback (no error, name stored nowhere)', async () => {
+    const { sub, email } = uniqueAppleUser();
+    idToken = fakeIdToken({ sub, email, email_verified: 'true' });
+    const { url, cookies } = await start();
+    const res = await request(app.getHttpServer())
+      .get('/api/auth/callback/apple')
+      .query({
+        code: 'test-code',
+        state: url.searchParams.get('state') ?? '',
+        user: JSON.stringify({ name: { firstName: REAL_FIRST, lastName: REAL_LAST }, email }),
+      })
+      .set({ Cookie: cookies });
+    expect(res.status).toBe(302);
+    expect(res.headers['location']).toBe('/nl');
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { email },
+      include: { accounts: true },
+    });
+    expect(JSON.stringify(user)).not.toContain(REAL_FIRST);
+    expect(JSON.stringify(user)).not.toContain(REAL_LAST);
+  });
+
   it('refuses a callback without the state cookie (no session, no account)', async () => {
     const { sub, email } = uniqueAppleUser();
     idToken = fakeIdToken({ sub, email, email_verified: 'true' });

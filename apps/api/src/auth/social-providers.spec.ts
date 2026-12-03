@@ -239,4 +239,27 @@ describe('oauthCallbackUserDropPlugin (task 2.5)', () => {
     expect(hook?.matcher({ path: '/sign-in/social' })).toBe(false);
     expect(hook?.matcher({})).toBe(false);
   });
+
+  /** Runs the hook's handler the way Better Auth would, on a minimal endpoint context. */
+  async function run(body: unknown, query: unknown) {
+    const ctx = { body, query, path: '/callback/:id', context: {}, headers: new Headers() };
+    await (hook?.handler as unknown as (c: typeof ctx) => Promise<unknown>)(ctx);
+    return ctx;
+  }
+
+  it('removes user from body and query and leaves the other keys alone', async () => {
+    const body = { code: 'c', state: 's', user: '{"name":{}}' };
+    const query = { code: 'c', user: 'x', iss: 'https://appleid.apple.com' };
+    await run(body, query);
+    expect(body).toEqual({ code: 'c', state: 's' });
+    expect(query).toEqual({ code: 'c', iss: 'https://appleid.apple.com' });
+  });
+
+  it.each([
+    ['no body or query', undefined, undefined],
+    ['null parts', null, null],
+    ['a string body', 'code=c&user=x', {}],
+  ])('does not throw with %s', async (_label, body, query) => {
+    await expect(run(body, query)).resolves.toBeDefined();
+  });
 });
