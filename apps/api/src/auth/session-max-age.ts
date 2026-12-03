@@ -20,6 +20,18 @@ export function refreshWouldOnlyRepeatCap(session: SessionTimes): boolean {
 }
 
 /**
+ * Whether a get-session call can refresh at all. `disableRefresh` (SessionMiddleware sets it on
+ * every api request) never refreshes, so the hook must not spend a lookup there.
+ */
+export function getSessionMayRefresh(ctx: { path?: string; query?: unknown }): boolean {
+  if (ctx.path !== '/get-session') {
+    return false;
+  }
+  const query = ctx.query as { disableRefresh?: unknown } | undefined;
+  return !query?.disableRefresh;
+}
+
+/**
  * Keeps the "at most one write per day" promise for sessions at their 180-day maximum (task
  * 2.7): on `/get-session` it looks the session up and, when a refresh would only repeat the cap,
  * tells Better Auth to skip it. The cap itself lives in the session update hook.
@@ -30,13 +42,21 @@ export function sessionMaxAgePlugin() {
     hooks: {
       before: [
         {
-          matcher: (ctx: { path?: string }) => ctx.path === '/get-session',
+          matcher: getSessionMayRefresh,
           handler: createAuthMiddleware(async (ctx) => {
             const token = await ctx.getSignedCookie(
               ctx.context.authCookies.sessionToken.name,
               ctx.context.secret,
             );
             if (!token) {
+              return;
+            }
+            // "Don't remember me" sessions are never refreshed either.
+            const dontRemember = await ctx.getSignedCookie(
+              ctx.context.authCookies.dontRememberToken.name,
+              ctx.context.secret,
+            );
+            if (dontRemember) {
               return;
             }
             const found = await ctx.context.internalAdapter.findSession(token);
