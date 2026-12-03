@@ -440,6 +440,7 @@ Agents are not lawyers. When a feature processes personal data in a new way, fla
 ## 10. i18n rules
 
 - No hard-coded user-facing strings in components or api error messages. Use Paraglide message keys.
+- Exception: email texts (and later notification texts) are built in the api, which has no Paraglide. They live in a typed nl/en catalog in `apps/api/src/mail/templates.ts`, where the compiler enforces both languages (owner decision, 2026-12-03).
 - Every new key is added to **both** `nl` and `en` in the same change.
 - **UI language** (interface) and **content language** (question text) are separate concepts. Questions have translations (`QuestionTranslation`) and a `defaultLocale`. Fall back to `defaultLocale` when a translation is missing.
 - Format numbers, percentages and dates with `Intl` and the active locale.
