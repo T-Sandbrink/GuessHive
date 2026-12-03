@@ -21,7 +21,8 @@ import {
 } from '../../src/settings/settings.service.js';
 import { testRedisUrl } from './test-db-url.js';
 import { createTestPrisma, resetDatabase } from './test-db.js';
-import { PASS_TURNSTILE, TURNSTILE_OK } from './turnstile-fake.js';
+import type { TurnstileResult, TurnstileVerifier } from '../../src/auth/turnstile.js';
+import { TURNSTILE_OK } from './turnstile-fake.js';
 
 /** The web origin Better Auth trusts in tests (the BETTER_AUTH_URL default). */
 const ORIGIN = 'http://localhost:5173';
@@ -41,14 +42,18 @@ function uniqueEmail(): string {
   return `mailflow${String(counter)}@guesshive.test`;
 }
 
+/** What the fake Turnstile check answers; tests set it, beforeEach resets it to a pass. */
+let turnstileAnswer: TurnstileResult = { ok: true };
+const turnstile = vi.fn<TurnstileVerifier>(() => Promise.resolve(turnstileAnswer));
+
 /**
- * The AUTH provider as AuthModule builds it, with a Turnstile check that always passes (task
- * 2.9 has its own tests) and the given mail service.
+ * The AUTH provider as AuthModule builds it, with a fake Turnstile check (task 2.9 has its own
+ * tests) and the given mail service.
  */
 const authWithPassingTurnstile = {
   inject: [PrismaService, API_ENV, SettingsService, MailService],
   factory: (client: PrismaService, env: ApiEnv, settings: SettingsService, mail: MailService) =>
-    createAuth(client, env, { settings, turnstile: PASS_TURNSTILE }, emailPasswordMethod(mail)),
+    createAuth(client, env, { settings, turnstile }, emailPasswordMethod(mail)),
 };
 
 /** The first link in a message's plain text. */
@@ -165,6 +170,8 @@ describe('email + password sign-in (task 2.2)', () => {
       await redis.del(...keys);
     }
     sent.length = 0;
+    turnstileAnswer = { ok: true };
+    turnstile.mockClear();
     mail.sendInBackground.mockClear();
     mail.send.mockClear();
   });
@@ -293,7 +300,15 @@ describe('email + password sign-in (task 2.2)', () => {
     it('refuses a password over 128 characters', async () => {
       const { res, email } = await signUp(undefined, 'x'.repeat(129));
       expect(res.status).toBe(400);
+      // An error the endpoint itself throws keeps its body (the neutral answer is for success only).
+      expect((res.body as { code: string }).code).toBe('PASSWORD_TOO_LONG');
       expect(await prisma.user.count({ where: { email } })).toBe(0);
+    });
+
+    it('refuses an invalid address with its own error code', async () => {
+      const { res } = await signUp('not-an-address');
+      expect(res.status).toBe(400);
+      expect((res.body as { code: string }).code).toBe('VALIDATION_ERROR');
     });
 
     it('accepts exactly 128 characters', async () => {
@@ -389,7 +404,7 @@ describe('email + password sign-in (task 2.2)', () => {
     async function requestReset(email: string): Promise<request.Response> {
       return request(server())
         .post('/api/auth/request-password-reset')
-        .set('Origin', ORIGIN)
+        .set({ Origin: ORIGIN, ...TURNSTILE_OK })
         .send({ email, redirectTo: '/nl/wachtwoord-herstellen' });
     }
 
@@ -508,6 +523,56 @@ describe('email + password sign-in (task 2.2)', () => {
       const { token } = await resetTokenFor(email);
       const rows = await prisma.verification.findMany();
       expect(JSON.stringify(rows)).not.toContain(token);
+    });
+  });
+
+  // Owner decision 2026-12-03: Turnstile also on resending the confirmation mail and "forgot
+  // password", the other unauthenticated endpoints that send a mail.
+  describe.each([
+    ['/api/auth/send-verification-email', 'resend-verification'],
+    ['/api/auth/request-password-reset', 'password-reset'],
+  ])('Turnstile on %s', (path, action) => {
+    async function call(email: string, headers: Record<string, string>) {
+      return request(server())
+        .post(path)
+        .set({ Origin: ORIGIN, ...headers })
+        .send({ email });
+    }
+
+    it('refuses a request without a token with 400 TURNSTILE_REQUIRED and sends no mail', async () => {
+      const { email } = await signUp();
+      await verificationLinkFor(email);
+      sent.length = 0;
+      turnstile.mockClear();
+      const res = await call(email, {});
+      expect(res.status).toBe(400);
+      expect((res.body as { code: string }).code).toBe('TURNSTILE_REQUIRED');
+      expect(turnstile).not.toHaveBeenCalled();
+      expect(mailsTo(email)).toHaveLength(0);
+    });
+
+    it('refuses a token Cloudflare does not accept with 403 TURNSTILE_FAILED and sends no mail', async () => {
+      const { email } = await signUp();
+      await verificationLinkFor(email);
+      sent.length = 0;
+      turnstile.mockClear();
+      turnstileAnswer = { ok: false, reason: 'rejected' };
+      const res = await call(email, TURNSTILE_OK);
+      expect(res.status).toBe(403);
+      expect((res.body as { code: string }).code).toBe('TURNSTILE_FAILED');
+      expect(turnstile).toHaveBeenCalledExactlyOnceWith('test-token', action);
+      expect(mailsTo(email)).toHaveLength(0);
+    });
+
+    it('mails with a valid token', async () => {
+      const { email } = await signUp();
+      await verificationLinkFor(email);
+      sent.length = 0;
+      const res = await call(email, TURNSTILE_OK);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      await vi.waitFor(() => {
+        expect(mailsTo(email)).toHaveLength(1);
+      });
     });
   });
 

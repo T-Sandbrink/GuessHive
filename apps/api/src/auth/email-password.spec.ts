@@ -1,3 +1,4 @@
+import { APIError } from 'better-auth/api';
 import { describe, expect, it, vi } from 'vitest';
 import type { MailMessage, MailService } from '../mail/mail.service.js';
 import {
@@ -6,7 +7,11 @@ import {
   resetPasswordMessage,
   verifyEmailMessage,
 } from '../mail/templates.js';
-import { REQUIRE_EMAIL_VERIFICATION, emailPasswordMethod } from './email-password.js';
+import {
+  REQUIRE_EMAIL_VERIFICATION,
+  emailPasswordMethod,
+  neutralSignUpResponse,
+} from './email-password.js';
 
 const URL = 'http://localhost:5173/api/auth/verify-email?token=abc';
 
@@ -109,5 +114,33 @@ describe('emailPasswordMethod (task 2.2)', () => {
     const reset = method.emailAndPassword?.sendResetPassword as unknown as Callback;
     await expect(verify({ user: user(), url: URL, token: 't' })).resolves.toBeUndefined();
     await expect(reset({ user: user(), url: URL, token: 't' })).resolves.toBeUndefined();
+  });
+});
+
+describe('neutralSignUpResponse (task 2.2)', () => {
+  type AfterHook = (ctx: { path: string; context: { returned: unknown } }) => Promise<unknown>;
+  const [hook] = neutralSignUpResponse().hooks.after;
+  const handler = hook?.handler as unknown as AfterHook;
+
+  it('only matches sign-up', () => {
+    expect(hook?.matcher({ path: '/sign-up/email' })).toBe(true);
+    expect(hook?.matcher({ path: '/sign-in/email' })).toBe(false);
+    expect(hook?.matcher({})).toBe(false);
+  });
+
+  it('replaces a successful answer with SIGN_UP_RESPONSE', async () => {
+    const result = await handler({
+      path: '/sign-up/email',
+      context: { returned: { token: null, user: { id: 'u1', email: 'jan@example.test' } } },
+    });
+    expect(JSON.stringify(result)).toContain('"status":true');
+    expect(JSON.stringify(result)).not.toContain('jan@example.test');
+  });
+
+  it('lets an error the endpoint threw pass unchanged', async () => {
+    const error = new APIError('BAD_REQUEST', { code: 'PASSWORD_TOO_LONG', message: 'too long' });
+    await expect(
+      handler({ path: '/sign-up/email', context: { returned: error } }),
+    ).resolves.toBeUndefined();
   });
 });

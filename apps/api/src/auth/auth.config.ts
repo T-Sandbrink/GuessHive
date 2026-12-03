@@ -174,8 +174,10 @@ export interface AuthDeps {
 
 /**
  * Creates the Better Auth instance with the sign-in methods and plugins in `extensions`. The
- * Turnstile check (task 2.9) always runs first, then the password policy (task 2.2), then any
- * extension plugin; neither can be left out. Both are plugins, not a top-level `hooks.before`,
+ * Turnstile check (task 2.9) always runs first among the plugin hooks, then the password policy
+ * (task 2.2), then any extension plugin's; an extension cannot drop or reorder them. (A plugin's
+ * `init`, `onRequest` or own endpoints could still run earlier: extensions are our own code, so
+ * keep them to sign-in methods.) Both are plugins, not a top-level `hooks.before`,
  * because Better Auth runs that before every plugin hook, so a too-short password would answer
  * before a missing Turnstile token.
  */

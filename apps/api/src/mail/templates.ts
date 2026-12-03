@@ -22,7 +22,6 @@ export const RESET_LINK_TTL_SECONDS = 60 * 60;
 export const VERIFY_LINK_TTL_SECONDS = 24 * 60 * 60;
 
 // The copy promises 24 hours; VERIFY_LINK_TTL_SECONDS keeps the config in step.
-
 const VERIFY_EMAIL: Record<Locale, MailCopy> = {
   nl: {
     subject: 'Bevestig je e-mailadres voor GuessHive',

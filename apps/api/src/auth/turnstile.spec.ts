@@ -146,12 +146,17 @@ describe('turnstileActionFor (task 2.9)', () => {
   it('maps the protected endpoints to their widget action', () => {
     expect(turnstileActionFor('/sign-up/email')).toBe('sign-up');
     expect(turnstileActionFor('/sign-in/magic-link')).toBe('magic-link');
+    expect(turnstileActionFor('/send-verification-email')).toBe('resend-verification');
+    expect(turnstileActionFor('/request-password-reset')).toBe('password-reset');
   });
 
   it.each([
     undefined,
     '/sign-in/email',
     '/magic-link/verify',
+    '/reset-password',
+    '/verify-email',
+    '/change-password',
     '/sign-up/email/',
     '/Sign-Up/email',
     'toString',
@@ -167,6 +172,8 @@ describe('turnstilePlugin (task 2.9)', () => {
     const [hook] = turnstilePlugin(() => Promise.resolve({ ok: true })).hooks.before;
     expect(hook?.matcher({ path: '/sign-up/email' })).toBe(true);
     expect(hook?.matcher({ path: '/sign-in/magic-link' })).toBe(true);
+    expect(hook?.matcher({ path: '/send-verification-email' })).toBe(true);
+    expect(hook?.matcher({ path: '/request-password-reset' })).toBe(true);
     expect(hook?.matcher({ path: '/sign-in/email' })).toBe(false);
     expect(hook?.matcher({ path: '/magic-link/verify' })).toBe(false);
     expect(hook?.matcher({})).toBe(false);

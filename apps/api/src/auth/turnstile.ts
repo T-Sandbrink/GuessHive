@@ -19,13 +19,16 @@ export const TURNSTILE_TOKEN_MAX_LENGTH = 2048;
 export const TURNSTILE_TIMEOUT_MS = 5000;
 
 /**
- * The Better Auth endpoints that need a Turnstile token (task 2.9), with the widget `action` the
- * web app sets for each. Matched on Better Auth's own endpoint path, after its routing, so a
+ * The Better Auth endpoints that need a Turnstile token (task 2.9; resending the confirmation
+ * mail and "forgot password" added by owner decision 2026-12-03), with the widget `action` the
+ * web app sets for each: every unauthenticated endpoint that sends a mail. Matched on Better Auth's own endpoint path, after its routing, so a
  * request path in other casing or with `..` segments cannot slip past.
  */
 export const TURNSTILE_PROTECTED_ENDPOINTS = {
   '/sign-up/email': 'sign-up',
   '/sign-in/magic-link': 'magic-link',
+  '/send-verification-email': 'resend-verification',
+  '/request-password-reset': 'password-reset',
 } as const satisfies Record<string, string>;
 
 export type TurnstileAction =
@@ -116,8 +119,8 @@ export function turnstileActionFor(path: string | undefined): TurnstileAction | 
 }
 
 /**
- * Better Auth plugin (task 2.9): sign-up with email and password and the magic-link request need
- * a valid Cloudflare Turnstile token in the `x-turnstile-token` header, checked server-side
+ * Better Auth plugin (task 2.9): sign-up with email and password, the magic-link request,
+ * resending the confirmation mail and "forgot password" need a valid Cloudflare Turnstile token in the `x-turnstile-token` header, checked server-side
  * before the endpoint runs and before any other plugin's hooks, including the password policy
  * (`createAuth` sets no top-level `hooks.before`, which Better Auth would run earlier still).
  * No token: 400 `TURNSTILE_REQUIRED`. Refused by

@@ -1,6 +1,6 @@
 import { type Locale, localeSchema } from '@guesshive/shared';
 import type { BetterAuthPlugin } from 'better-auth';
-import { createAuthMiddleware } from 'better-auth/api';
+import { createAuthMiddleware, isAPIError } from 'better-auth/api';
 import type { AuthExtensions } from './auth.config.js';
 import type { MailService } from '../mail/mail.service.js';
 import {
@@ -36,8 +36,8 @@ export function neutralSignUpResponse() {
         {
           matcher: (ctx: { path?: string }) => ctx.path === '/sign-up/email',
           handler: createAuthMiddleware(async (ctx) => {
-            const returned: unknown = ctx.context.returned;
-            if (returned instanceof Error || returned instanceof Response) {
+            // An error the endpoint threw (e.g. PASSWORD_TOO_LONG) passes unchanged.
+            if (isAPIError(ctx.context.returned)) {
               return undefined;
             }
             return ctx.json(SIGN_UP_RESPONSE);
