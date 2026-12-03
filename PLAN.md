@@ -20,7 +20,7 @@ Wordt bijgewerkt bij elke pauze (gebruikslimiet, einde sessie). Bij hervatten ee
 - **Klaar:** fase 0 en 1 (`phase-1-done`); uit fase 2 de taken 2.1, 2.7, 2.8 en 2.9 (2.1, 2.8, 2.9 op 02-12 tussentijds naar `main`).
 - **Niet-gecommitte bestanden:** — (lokaal `apps/api/.env` en root-`.env`, bewust gitignored)
 - **Open punten:** `pnpm audit --prod`: cross-spawn < 7.1.0 (kritiek, alleen via Prisma-devtools) voor de fase-gate; mogelijk lost de Renovate-branch `renovate/npm-pnpm-vulnerability` het op.
-- **Hervat op:** 03-12-2026 11:15 via `guesshive-resume` (na de reset van het 5-uursvenster).
+- **Hervat op:** 03-12-2026 rond 12:15 via de watchdog `guesshive-watchdog` (het 5-uursvenster reset om 11:10; `guesshive-resume` opnieuw plannen vraagt goedkeuring in een onbemande run).
 
 ---
 
