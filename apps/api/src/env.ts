@@ -69,6 +69,12 @@ export const apiEnvSchema = z.object({
    * production, where Cloudflare's test secrets are refused.
    */
   TURNSTILE_SECRET_KEY: z.string().trim().min(1).max(256).default(TURNSTILE_DEV_SECRET),
+  /**
+   * Google OAuth client (task 2.4), from Google Cloud. Both or neither: without them Google
+   * sign-in stays off (the owner creates the client; PLAN.md "Externe accounts").
+   */
+  GOOGLE_CLIENT_ID: z.string().trim().min(1).max(256).optional(),
+  GOOGLE_CLIENT_SECRET: z.string().trim().min(1).max(256).optional(),
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
@@ -83,6 +89,12 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   if (source['BETTER_AUTH_TRUSTED_ORIGINS']?.trim()) {
     throw new Error(
       'Invalid environment variables:\n- BETTER_AUTH_TRUSTED_ORIGINS: not supported, use BETTER_AUTH_URL',
+    );
+  }
+  // Half a Google client would switch sign-in on with a broken configuration.
+  if ((env.GOOGLE_CLIENT_ID === undefined) !== (env.GOOGLE_CLIENT_SECRET === undefined)) {
+    throw new Error(
+      'Invalid environment variables:\n- GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: set both or neither',
     );
   }
   if (env.NODE_ENV === 'production') {

@@ -10,6 +10,7 @@ import { AuthController } from './auth.controller.js';
 import { SessionCleanupProcessor, SessionCleanupScheduler } from './session-cleanup.processor.js';
 import { SessionCleanupService } from './session-cleanup.service.js';
 import { SessionMiddleware } from './session.middleware.js';
+import { socialProviders } from './social-providers.js';
 
 /**
  * Authentication with Better Auth (task 2.1, ADR 0006): our own thin integration. The controller
@@ -26,7 +27,8 @@ import { SessionMiddleware } from './session.middleware.js';
     {
       provide: AUTH,
       inject: [PrismaService, API_ENV],
-      useFactory: (prisma: PrismaService, env: ApiEnv) => createAuth(prisma, env),
+      useFactory: (prisma: PrismaService, env: ApiEnv) =>
+        createAuth(prisma, env, { socialProviders: socialProviders(env) }),
     },
   ],
   exports: [AUTH],

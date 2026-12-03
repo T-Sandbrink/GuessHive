@@ -330,3 +330,70 @@ describe('loadEnv: TURNSTILE_SECRET_KEY (task 2.9)', () => {
     );
   });
 });
+
+describe('loadEnv: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (task 2.4)', () => {
+  const ID = '1234567890-abc.apps.googleusercontent.com';
+  const SECRET = 'GOCSPX-a-google-client-secret';
+  const prod = {
+    NODE_ENV: 'production',
+    DATABASE_URL,
+    REDIS_URL: 'rediss://cache.example',
+    IP_HASH_SECRET,
+    ...AUTH,
+  };
+
+  it('leaves Google sign-in off when neither is set, in development and production', () => {
+    for (const base of [{ ...DEV, DATABASE_URL }, prod]) {
+      const env = loadEnv(base);
+      expect(env.GOOGLE_CLIENT_ID).toBeUndefined();
+      expect(env.GOOGLE_CLIENT_SECRET).toBeUndefined();
+    }
+  });
+
+  it('accepts both, trimmed', () => {
+    const env = loadEnv({
+      ...prod,
+      GOOGLE_CLIENT_ID: `  ${ID}\n`,
+      GOOGLE_CLIENT_SECRET: ` ${SECRET} `,
+    });
+    expect(env.GOOGLE_CLIENT_ID).toBe(ID);
+    expect(env.GOOGLE_CLIENT_SECRET).toBe(SECRET);
+  });
+
+  it.each([
+    ['only the id', { GOOGLE_CLIENT_ID: ID }],
+    ['only the secret', { GOOGLE_CLIENT_SECRET: SECRET }],
+  ])('refuses %s, without echoing the value', (_label, half) => {
+    for (const base of [{ ...DEV, DATABASE_URL }, prod]) {
+      expect(() => loadEnv({ ...base, ...half })).toThrow(
+        /GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: set both or neither/,
+      );
+      expect(() => loadEnv({ ...base, ...half })).not.toThrow(/GOCSPX|apps\.googleusercontent/);
+    }
+  });
+
+  // A blank value is invalid, not "unset" (like TURNSTILE_SECRET_KEY): `GOOGLE_CLIENT_ID=` in a
+  // .env stops startup instead of silently switching Google off.
+  it.each([
+    ['a blank id', { GOOGLE_CLIENT_ID: '  ', GOOGLE_CLIENT_SECRET: SECRET }, /GOOGLE_CLIENT_ID/],
+    ['a blank secret', { GOOGLE_CLIENT_ID: ID, GOOGLE_CLIENT_SECRET: '' }, /GOOGLE_CLIENT_SECRET/],
+    ['both blank', { GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: ' ' }, /GOOGLE_CLIENT_ID/],
+  ])('refuses %s', (_label, values, message) => {
+    expect(() => loadEnv({ ...DEV, DATABASE_URL, ...values })).toThrow(message);
+    expect(() => loadEnv({ ...DEV, DATABASE_URL, ...values })).not.toThrow(/GOCSPX/);
+  });
+
+  it('refuses values longer than 256 characters, without echoing them', () => {
+    const long = `GOCSPX-${'x'.repeat(256)}`;
+    expect(() =>
+      loadEnv({ ...DEV, DATABASE_URL, GOOGLE_CLIENT_ID: ID, GOOGLE_CLIENT_SECRET: long }),
+    ).toThrow(/GOOGLE_CLIENT_SECRET/);
+    expect(() =>
+      loadEnv({ ...DEV, DATABASE_URL, GOOGLE_CLIENT_ID: ID, GOOGLE_CLIENT_SECRET: long }),
+    ).not.toThrow(/xxxxxxxx/);
+    expect(
+      loadEnv({ ...DEV, DATABASE_URL, GOOGLE_CLIENT_ID: ID, GOOGLE_CLIENT_SECRET: 'x'.repeat(256) })
+        .GOOGLE_CLIENT_SECRET,
+    ).toHaveLength(256);
+  });
+});

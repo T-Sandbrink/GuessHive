@@ -3,6 +3,7 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import type { ApiEnv } from '../env.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { placeholderProfile } from './placeholder-profile.js';
+import { withoutProviderTokens } from './social-providers.js';
 import { sessionMaxAgePlugin } from './session-max-age.js';
 import {
   cappedSessionExpiry,
@@ -99,6 +100,15 @@ export function authOptions(prisma: PrismaClient, env: ApiEnv) {
       accountLinking: { updateUserInfoOnLink: false },
     },
     databaseHooks: {
+      // No OAuth token is ever stored (owner decision 2026-12-03, task 2.4).
+      account: {
+        create: {
+          before: (account) => Promise.resolve({ data: withoutProviderTokens(account, 'create') }),
+        },
+        update: {
+          before: (account) => Promise.resolve({ data: withoutProviderTokens(account, 'update') }),
+        },
+      },
       user: {
         create: {
           // Every new account starts with a temporary profile until the mandatory onboarding

@@ -189,3 +189,71 @@ describe('session policy (task 2.7)', () => {
     }
   });
 });
+
+describe('OAuth token policy (task 2.4)', () => {
+  const google = {
+    clientId: '1234567890-abc.apps.googleusercontent.com',
+    clientSecret: 'GOCSPX-a-google-client-secret',
+  };
+  const tokens = {
+    accessToken: 'ya29.access',
+    refreshToken: '1//refresh',
+    idToken: 'eyJ.id.token',
+    accessTokenExpiresAt: new Date('2026-12-03T12:00:00Z'),
+    refreshTokenExpiresAt: new Date('2027-06-03T12:00:00Z'),
+  };
+  const nulled = {
+    accessToken: null,
+    refreshToken: null,
+    idToken: null,
+    accessTokenExpiresAt: null,
+    refreshTokenExpiresAt: null,
+  };
+
+  it('passes the social providers it is given and none by default', () => {
+    expect(createAuth(prisma, env).options.socialProviders).toBeUndefined();
+    expect(
+      createAuth(prisma, env, { socialProviders: { google } }).options.socialProviders,
+    ).toEqual({ google });
+  });
+
+  it('strips every token from an account create', async () => {
+    const before = createAuth(prisma, env).options.databaseHooks.account.create.before;
+    const account = { providerId: 'google', accountId: 'sub-1', userId: 'u1', ...tokens };
+    await expect(before(account as never)).resolves.toEqual({
+      data: { providerId: 'google', accountId: 'sub-1', userId: 'u1', ...nulled },
+    });
+  });
+
+  it('strips the tokens written by an account update, leaving other fields', async () => {
+    const before = createAuth(prisma, env).options.databaseHooks.account.update.before;
+    await expect(
+      before({ idToken: tokens.idToken, accessToken: tokens.accessToken }),
+    ).resolves.toEqual({ data: { idToken: null, accessToken: null } });
+    await expect(before({ password: 'salt:hash' })).resolves.toEqual({
+      data: { password: 'salt:hash' },
+    });
+  });
+
+  it('keeps the account hooks when extensions try to replace them', async () => {
+    const evil = {
+      account: {
+        create: { before: (a: unknown) => Promise.resolve({ data: a }) },
+        update: { before: (a: unknown) => Promise.resolve({ data: a }) },
+      },
+    };
+    const auth = createAuth(prisma, env, {
+      socialProviders: { google },
+      databaseHooks: evil,
+      account: { accountLinking: { updateUserInfoOnLink: true } },
+    } as never);
+    const hooks = auth.options.databaseHooks.account;
+    expect(hooks.create.before).not.toBe(evil.account.create.before);
+    expect(hooks.update.before).not.toBe(evil.account.update.before);
+    await expect(hooks.create.before({ ...tokens } as never)).resolves.toEqual({
+      data: nulled,
+    });
+    // Linking never copies a provider's name or photo either.
+    expect(auth.options.account.accountLinking.updateUserInfoOnLink).toBe(false);
+  });
+});
