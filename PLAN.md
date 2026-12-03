@@ -14,11 +14,13 @@ Legenda: `[ ]` open · `[x]` klaar · `[~]` bezig · `[-]` geschrapt (met reden)
 Wordt bijgewerkt bij elke pauze (gebruikslimiet, einde sessie). Bij hervatten eerst dit lezen (zie AGENTS.md §5).
 
 - **Status:** ▶ **Bouwen staat AAN** (eigenaar, 18-11-2026). Autonoom bouwen volgens AGENTS.md §5; de watchdog `guesshive-watchdog` staat aan.
-- **Huidige taak:** fase 2, niet meer geblokkeerd: de eigenaar beantwoordde op 03-12 alle open vragen (zie "Vastgelegde beslissingen": E-mail bevestigen, E-mails, Magic link, Sessieduur, Google/Apple-tokens, Geschorst en verbannen, Turnstile, Referentiedata, Volgorde 2.2/2.3). Volgorde: 2.2 aanpassen (bevestigen vóór inloggen, link 24 uur, AGENTS.md §10-uitzondering voor de mailcatalogus) en mergen, dan 2.3 (pagina met knop) bijwerken en mergen, dan 2.7 (180 dagen maximum) afronden, dan 2.4/2.5 (tokenbeleid), 2.6, 2.10 en de rest van fase 2.
-- **Klaar:** fase 0 en 1 (`phase-1-done`); uit fase 2 de taken 2.1, 2.8 en 2.9, op 02-12 op verzoek van de eigenaar tussentijds naar `main` (productie op Vercel, achter de Vercel-login).
+- **Huidige taak:** fase 2. Op 03-12 (autonome run): 2.7 afgerond en gemerged in `phase/2-auth` (180-dagenmaximum). 2.2 bijgewerkt (bevestigen vóór inloggen, link 24 uur, neutraal antwoord bij registreren, Turnstile ook op "opnieuw sturen" en "wachtwoord vergeten"), gereviewd (alle drie PASS) en gepusht op `task/2.2-email-password`, maar **niet gemerged**: drie 🟡's wachten op de eigenaar. 2.4 (Google) gebouwd, getest en gereviewd op `task/2.4-google-oauth` (gepusht), **niet gemerged**: één 🔴 wacht op de eigenaar. 2.3 wacht op de merge van 2.2 (eigenaarsvolgorde).
+- **Wacht op de eigenaar (Open vragen):** voor 2.2: "Bevestigingslink: inloggen of alleen bevestigen?", "Onbevestigde accounts opruimen", "Tijdsverschil bij registreren" (en "Registreren met een adres dat al een account heeft", "Bevestigingslink verlopen"); voor 2.4: "Google-inloggen met een onbevestigd adres"; voor 2.6: "Automatisch koppelen met Google/Apple"; juridisch: "Juridische check Google-inloggen". Let op: de 2.2-vragen staan in PLAN.md op `task/2.2-email-password`, de 2.4-vragen op `task/2.4-google-oauth`; ze komen bij het mergen samen.
+- **Volgende niet-geblokkeerde taak:** 2.5 Apple Sign In (met placeholders; Apple-refresh-token versleuteld bewaren), daarna 2.11/2.12/2.14 zover ze niet van 2.2 afhangen.
+- **Klaar:** fase 0 en 1 (`phase-1-done`); uit fase 2 de taken 2.1, 2.7, 2.8 en 2.9 (2.1, 2.8, 2.9 op 02-12 tussentijds naar `main`).
 - **Niet-gecommitte bestanden:** — (lokaal `apps/api/.env` en root-`.env`, bewust gitignored)
-- **Open punten:** geen blokkerende.
-- **Hervat op:** 03-12-2026, direct via `guesshive-resume`.
+- **Open punten:** `pnpm audit --prod`: cross-spawn < 7.1.0 (kritiek, alleen via Prisma-devtools) voor de fase-gate; mogelijk lost de Renovate-branch `renovate/npm-pnpm-vulnerability` het op.
+- **Hervat op:** 03-12-2026 11:15 via `guesshive-resume` (na de reset van het 5-uursvenster).
 
 ---
 
