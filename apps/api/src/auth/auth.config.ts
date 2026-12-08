@@ -2,6 +2,7 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import type { ApiEnv } from '../env.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { authRateLimitPlugin } from './auth-rate-limit.js';
 import { placeholderProfile } from './placeholder-profile.js';
 import { sessionMaxAgePlugin } from './session-max-age.js';
 import {
@@ -69,7 +70,8 @@ export function authOptions(prisma: PrismaClient, env: ApiEnv) {
     trustedOrigins: [env.BETTER_AUTH_URL],
     database: prismaAdapter(prisma, { provider: 'postgresql' }),
     disabledPaths: DISABLED_AUTH_PATHS,
-    // Our own Redis rate limits (RateLimitGuard, task 2.10) run on the auth controller instead.
+    // Our own Redis rate limits run instead: the global RateLimitGuard on the auth controller and
+    // the per-endpoint limits of authRateLimitPlugin (task 2.10).
     rateLimit: { enabled: false },
     // Sessions live only in Postgres (owner, 2026-11-27): no secondaryStorage, no cookie cache,
     // so signing out or revoking a session takes effect at once.
@@ -177,7 +179,8 @@ export function defaultTurnstileVerifier(env: ApiEnv, fetchFn?: typeof fetch): T
 
 /**
  * Creates the Better Auth instance with the sign-in methods and plugins in `extensions`. The
- * Turnstile check (task 2.9) is always first and cannot be left out; tests pass a fake verifier.
+ * auth rate limits (task 2.10) and then the Turnstile check (task 2.9) always run first and
+ * cannot be left out; tests pass a fake verifier.
  */
 export function createAuth(
   prisma: PrismaClient,
@@ -192,8 +195,14 @@ export function createAuth(
     emailVerification,
     socialProviders,
     ...authOptions(prisma, env),
-    // After the spread, so nothing in authOptions can replace the Turnstile plugin.
-    plugins: [turnstilePlugin(turnstile), sessionMaxAgePlugin(), ...(plugins ?? [])],
+    // After the spread, so nothing in authOptions can replace these plugins. Rate limits come
+    // before Turnstile, so a limited request never costs a call to Cloudflare.
+    plugins: [
+      authRateLimitPlugin(),
+      turnstilePlugin(turnstile),
+      sessionMaxAgePlugin(),
+      ...(plugins ?? []),
+    ],
   });
 }
 

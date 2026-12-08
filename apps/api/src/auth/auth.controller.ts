@@ -3,6 +3,8 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { toNodeHandler } from 'better-auth/node';
 import type { Request, Response } from 'express';
 import { ApiException } from '../common/api.exception.js';
+import { authRequestContext } from './auth-rate-limit.js';
+import { AuthRateLimiter } from './auth-rate-limiter.service.js';
 import type { Auth } from './auth.config.js';
 import { AUTH } from './auth.constants.js';
 import { Public } from './auth.decorators.js';
@@ -16,15 +18,17 @@ function announcesBody(req: Request): boolean {
 
 /**
  * Hands every `/api/auth/*` request to Better Auth (task 2.1, ADR 0006). Running it as a Nest
- * controller, not as loose Express middleware, keeps the global guards (rate limits now, auth
- * and Turnstile in later tasks) in force.
+ * controller, not as loose Express middleware, keeps the global guards (rate limits, auth) in force.
  */
 @ApiExcludeController()
 @Controller('api/auth')
 export class AuthController {
   private readonly handler: ReturnType<typeof toNodeHandler>;
 
-  constructor(@Inject(AUTH) auth: Auth) {
+  constructor(
+    @Inject(AUTH) auth: Auth,
+    private readonly rateLimiter: AuthRateLimiter,
+  ) {
     this.handler = toNodeHandler(auth);
   }
 
@@ -46,6 +50,11 @@ export class AuthController {
         'Unsupported media type',
       );
     }
-    await this.handler(req, res);
+    // The auth rate limits (task 2.10) run inside Better Auth, after its routing, and read who
+    // the client is from this context.
+    await authRequestContext.run(
+      this.rateLimiter.contextFor(req as unknown as Record<string, unknown>),
+      () => this.handler(req, res),
+    );
   }
 }

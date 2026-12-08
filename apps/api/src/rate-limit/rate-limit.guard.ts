@@ -12,18 +12,9 @@ import { ApiException } from '../common/api.exception.js';
 import { API_ENV } from '../config/config.module.js';
 import type { ApiEnv } from '../env.js';
 import { throttled } from '../redis/redis-errors.js';
-import { hashIp } from './ip-hash.js';
+import { clientTracker } from './client-tracker.js';
 import { ROUTE_RATE_LIMIT, type RouteRateLimit } from './rate-limit.decorator.js';
 import { RateLimitStorageUnavailableError } from './redis-throttler.storage.js';
-
-/** The signed-in user's id, once auth (phase 2) puts a user on the request. */
-function userIdOf(req: Record<string, unknown>): string | undefined {
-  const user = req['user'];
-  if (typeof user === 'object' && user !== null && 'id' in user && typeof user.id === 'string') {
-    return user.id;
-  }
-  return undefined;
-}
 
 /**
  * Global guard (task 1.9). Counts signed-in users by user id and guests by a keyed hash of
@@ -49,13 +40,7 @@ export class RateLimitGuard extends ThrottlerGuard {
   }
 
   protected override getTracker(req: Record<string, unknown>): Promise<string> {
-    const userId = userIdOf(req);
-    if (userId !== undefined) {
-      return Promise.resolve(`user:${userId}`);
-    }
-    // Express sets `req.ip` to the socket address (no `trust proxy` yet; see PLAN.md 3.4).
-    const ip = typeof req['ip'] === 'string' && req['ip'] !== '' ? req['ip'] : 'unknown';
-    return Promise.resolve(`ip:${hashIp(this.env.IP_HASH_SECRET, ip)}`);
+    return Promise.resolve(clientTracker(req, this.env.IP_HASH_SECRET));
   }
 
   /** Also sends the standard `Retry-After` next to the per-throttler `Retry-After-<name>`. */

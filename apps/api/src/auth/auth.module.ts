@@ -4,6 +4,8 @@ import type { ApiEnv } from '../env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { registerQueue } from '../queue/logged-bullmq.js';
 import { QUEUE_NAMES } from '../queue/queue.constants.js';
+import { RedisThrottlerStorage } from '../rate-limit/redis-throttler.storage.js';
+import { AuthRateLimiter } from './auth-rate-limiter.service.js';
 import { createAuth } from './auth.config.js';
 import { AUTH } from './auth.constants.js';
 import { AuthController } from './auth.controller.js';
@@ -20,6 +22,8 @@ import { SessionMiddleware } from './session.middleware.js';
   imports: [registerQueue(QUEUE_NAMES.auth)],
   controllers: [AuthController],
   providers: [
+    RedisThrottlerStorage,
+    AuthRateLimiter,
     SessionCleanupService,
     SessionCleanupProcessor,
     SessionCleanupScheduler,
