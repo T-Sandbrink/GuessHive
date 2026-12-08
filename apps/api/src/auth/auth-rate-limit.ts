@@ -14,12 +14,22 @@ export interface AuthLimit {
   limit: number;
   ttlMs: number;
   blockMs: number;
+  /**
+   * Email limits only: count per mailbox rather than per account address, so `a+1@x`, `a+2@x`
+   * and Gmail dot variants share one counter (they all reach the same inbox).
+   */
+  perMailbox?: boolean;
 }
 
-/** The limits of one Better Auth endpoint: per client (IP hash or user) and per email address. */
+/** The limits of one Better Auth endpoint: per client (IP hash) and per email address. */
 export interface AuthEndpointLimits {
+  /** Counted per IP hash (SessionMiddleware never sets a user on `/api/auth/*`). */
   client: AuthLimit;
-  /** Counted per hashed email address from the body, when the body has one. */
+  /**
+   * Counted per hashed email address from the body, when the body has one, after the Turnstile
+   * check (security review 2.10): a request without a valid token must not use up someone
+   * else's address budget.
+   */
   email?: AuthLimit;
 }
 
@@ -28,7 +38,13 @@ export interface AuthEndpointLimits {
  * shared bucket, so nobody can mail-bomb an address or burn the Resend quota by switching
  * endpoints (reviews 2.2).
  */
-const MAIL_PER_ADDRESS: AuthLimit = { bucket: 'mail', limit: 5, ttlMs: HOUR, blockMs: HOUR };
+const MAIL_PER_ADDRESS: AuthLimit = {
+  bucket: 'mail',
+  limit: 5,
+  ttlMs: HOUR,
+  blockMs: HOUR,
+  perMailbox: true,
+};
 
 /**
  * The limits per Better Auth endpoint (task 2.10). PROPOSAL, awaiting the owner (PLAN.md open
@@ -38,6 +54,8 @@ const MAIL_PER_ADDRESS: AuthLimit = { bucket: 'mail', limit: 5, ttlMs: HOUR, blo
  * 2.2–2.5) are listed already, so they are limited the moment they are switched on.
  */
 export const AUTH_RATE_LIMITS = {
+  // If `emailVerification.sendOnSignIn` is ever switched on, this endpoint sends mail too: give
+  // it the MAIL_PER_ADDRESS limit then.
   '/sign-in/email': {
     client: { bucket: 'sign-in-email', limit: 10, ttlMs: 15 * MINUTE, blockMs: 15 * MINUTE },
     // Against credential stuffing on one account from many IPs.
@@ -68,6 +86,11 @@ export const AUTH_RATE_LIMITS = {
   '/change-password': {
     client: { bucket: 'change-password', limit: 5, ttlMs: 15 * MINUTE, blockMs: 15 * MINUTE },
   },
+  // A password oracle for anyone holding a session (code review 2.10); unused by the app, see
+  // the open question on switching it off.
+  '/verify-password': {
+    client: { bucket: 'verify-password', limit: 5, ttlMs: 15 * MINUTE, blockMs: 15 * MINUTE },
+  },
   '/sign-in/social': {
     client: { bucket: 'sign-in-social', limit: 20, ttlMs: 15 * MINUTE, blockMs: 15 * MINUTE },
   },
@@ -90,17 +113,21 @@ export type AuthLimitCounter = (key: string, limit: AuthLimit) => Promise<AuthLi
 
 /** What AuthController hands each Better Auth request through AsyncLocalStorage. */
 export interface AuthRequestContext {
-  /** `user:<id>` or `ip:<hash>` (clientTracker), never a raw IP. */
-  tracker: string;
-  /** Keyed hash of a normalised email address (never stored or logged in clear). */
-  hashEmail: (email: string) => string;
+  /** `ip:<hash>` (ipTracker), never a raw IP. */
+  ipTracker: string;
+  /**
+   * Keyed hash of a normalised email address (never stored or logged in clear); `perMailbox`
+   * normalises with mailboxKey first.
+   */
+  hashEmail: (email: string, perMailbox: boolean) => string;
   count: AuthLimitCounter;
 }
 
 /**
  * Set by AuthController around every HTTP request it hands to Better Auth. Server-side calls
  * (`auth.api.getSession()` in SessionMiddleware) run without it and are never limited: they are
- * not client requests.
+ * not client requests. A Nest endpoint that ever calls `auth.api.*` with user input (say
+ * `changePassword` from a settings controller) is not covered and needs its own `@RateLimit()`.
  */
 export const authRequestContext = new AsyncLocalStorage<AuthRequestContext>();
 
@@ -109,11 +136,39 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+/** Providers that ignore dots in the local part (`j.an@gmail.com` reaches `jan@gmail.com`). */
+const DOTLESS_DOMAINS = new Set(['gmail.com', 'googlemail.com']);
+
+/**
+ * The inbox an address reaches, for the per-mailbox mail limit only (security review 2.10):
+ * Unicode NFKC, lower case, the `+tag` dropped, and for Gmail the dots dropped too. Never used
+ * to identify an account: `a+1@x` and `a@x` can be two different accounts.
+ */
+export function mailboxKey(email: string): string {
+  const normalized = normalizeEmail(email.normalize('NFKC'));
+  const at = normalized.lastIndexOf('@');
+  if (at <= 0) {
+    return normalized;
+  }
+  let local = normalized.slice(0, at);
+  let domain = normalized.slice(at + 1);
+  const plus = local.indexOf('+');
+  if (plus > 0) {
+    local = local.slice(0, plus);
+  }
+  if (domain === 'googlemail.com') {
+    domain = 'gmail.com';
+  }
+  if (DOTLESS_DOMAINS.has(domain)) {
+    local = local.replaceAll('.', '');
+  }
+  return `${local}@${domain}`;
+}
+
 /** Keyed hash of an email address for a rate-limit key (HMAC-SHA256, hex). */
-export function hashEmail(secret: string, email: string): string {
-  return createHmac('sha256', secret)
-    .update(`email:${normalizeEmail(email)}`)
-    .digest('hex');
+export function hashEmail(secret: string, email: string, perMailbox = false): string {
+  const key = perMailbox ? `mailbox:${mailboxKey(email)}` : `email:${normalizeEmail(email)}`;
+  return createHmac('sha256', secret).update(key).digest('hex');
 }
 
 function rateLimited(retryAfterSeconds: number): APIError {
@@ -143,12 +198,18 @@ async function enforce(context: AuthRequestContext, key: string, limit: AuthLimi
   }
 }
 
+function emailOf(body: unknown): string | undefined {
+  const email =
+    typeof body === 'object' && body !== null && 'email' in body ? body.email : undefined;
+  return typeof email === 'string' && email.trim() !== '' ? email : undefined;
+}
+
 /**
- * Better Auth plugin (task 2.10): stricter limits on the sign-in, sign-up, magic-link and
- * password endpoints, per client and per email address, on top of the global 120 a minute.
- * Always the first plugin, so a limited request never costs a Turnstile call to Cloudflare
- * (task 2.9) or a database query. Over the limit: 429 `RATE_LIMITED` with `Retry-After`.
- * Redis down: 503 `SERVICE_UNAVAILABLE`.
+ * Better Auth plugin (task 2.10): stricter per-client limits on the sign-in, sign-up,
+ * magic-link and password endpoints, on top of the global 120 a minute. Always the first
+ * plugin, so a limited request never costs a Turnstile call to Cloudflare (task 2.9) or a
+ * database query. Over the limit: 429 `RATE_LIMITED` with `Retry-After`. Redis down: 503
+ * `SERVICE_UNAVAILABLE`.
  */
 export function authRateLimitPlugin() {
   return {
@@ -163,13 +224,36 @@ export function authRateLimitPlugin() {
             if (limits === undefined || context === undefined) {
               return;
             }
-            await enforce(context, context.tracker, limits.client);
-            const body: unknown = ctx.body;
-            const email =
-              typeof body === 'object' && body !== null && 'email' in body ? body.email : undefined;
-            if (limits.email !== undefined && typeof email === 'string' && email.trim() !== '') {
-              await enforce(context, `email:${context.hashEmail(email)}`, limits.email);
+            await enforce(context, context.ipTracker, limits.client);
+          }),
+        },
+      ],
+    },
+  } satisfies BetterAuthPlugin;
+}
+
+/**
+ * Better Auth plugin (task 2.10): the per-address limits (credential stuffing on one account,
+ * mail bombing one inbox). Placed after the Turnstile plugin, so only a request that passed
+ * the bot check counts against an address: otherwise anyone could use up a victim's budget
+ * without a token and lock them out (security review 2.10).
+ */
+export function authEmailRateLimitPlugin() {
+  return {
+    id: 'guesshive-auth-email-rate-limit',
+    hooks: {
+      before: [
+        {
+          matcher: (ctx: { path?: string }) => authLimitsFor(ctx.path)?.email !== undefined,
+          handler: createAuthMiddleware(async (ctx) => {
+            const limit = authLimitsFor(ctx.path)?.email;
+            const context = authRequestContext.getStore();
+            const email = emailOf(ctx.body);
+            if (limit === undefined || context === undefined || email === undefined) {
+              return;
             }
+            const hash = context.hashEmail(email, limit.perMailbox === true);
+            await enforce(context, `email:${hash}`, limit);
           }),
         },
       ],

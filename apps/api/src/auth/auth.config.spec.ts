@@ -18,10 +18,11 @@ const env = {
 const prisma = {} as PrismaClient;
 
 describe('createAuth (task 2.1)', () => {
-  it('always puts the auth rate limits and then the Turnstile check first, also when extensions bring plugins (tasks 2.9, 2.10)', () => {
+  it('always puts the client rate limits, the Turnstile check and the address rate limits first, also when extensions bring plugins (tasks 2.9, 2.10)', () => {
     expect(createAuth(prisma, env).options.plugins.map((p) => p.id)).toEqual([
       'guesshive-auth-rate-limit',
       'guesshive-turnstile',
+      'guesshive-auth-email-rate-limit',
       'guesshive-session-max-age',
     ]);
     const extra = { id: 'extra' };
@@ -29,6 +30,7 @@ describe('createAuth (task 2.1)', () => {
     expect(ids).toEqual([
       'guesshive-auth-rate-limit',
       'guesshive-turnstile',
+      'guesshive-auth-email-rate-limit',
       'guesshive-session-max-age',
       'extra',
     ]);

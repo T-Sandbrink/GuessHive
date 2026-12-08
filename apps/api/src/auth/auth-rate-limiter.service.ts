@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { API_ENV } from '../config/config.module.js';
 import type { ApiEnv } from '../env.js';
-import { clientTracker } from '../rate-limit/client-tracker.js';
+import { ipTracker } from '../rate-limit/client-tracker.js';
 import {
   RateLimitStorageUnavailableError,
   RedisThrottlerStorage,
@@ -35,12 +35,12 @@ export class AuthRateLimiter {
     });
   }
 
-  /** The context for one request (`req.user` and `req.ip` as SessionMiddleware left them). */
-  contextFor(req: Record<string, unknown>): AuthRequestContext {
+  /** The context for one request (its socket IP, hashed). */
+  contextFor(req: { ip?: unknown }): AuthRequestContext {
     const secret = this.env.IP_HASH_SECRET;
     return {
-      tracker: clientTracker(req, secret),
-      hashEmail: (email) => hashEmail(secret, email),
+      ipTracker: ipTracker(req, secret),
+      hashEmail: (email, perMailbox) => hashEmail(secret, email, perMailbox),
       count: (key, limit) => this.count(key, limit),
     };
   }

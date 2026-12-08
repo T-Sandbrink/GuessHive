@@ -29,18 +29,23 @@ afterEach(() => {
 });
 
 describe('AuthRateLimiter (task 2.10)', () => {
-  it('tracks guests by IP hash and signed-in users by id', () => {
+  it('tracks every request by IP hash only, even with a user on it', () => {
     const { limiter } = setup(() => record(false));
-    expect(limiter.contextFor({ ip: '203.0.113.7' }).tracker).toBe(
-      `ip:${hashIp(SECRET, '203.0.113.7')}`,
-    );
-    expect(limiter.contextFor({ ip: '203.0.113.7', user: { id: 'u-1' } }).tracker).toBe('user:u-1');
+    const expected = `ip:${hashIp(SECRET, '203.0.113.7')}`;
+    expect(limiter.contextFor({ ip: '203.0.113.7' }).ipTracker).toBe(expected);
+    const withUser = { ip: '203.0.113.7', user: { id: 'u-1' } };
+    expect(limiter.contextFor(withUser).ipTracker).toBe(expected);
+    expect(limiter.contextFor({}).ipTracker).toBe(`ip:${hashIp(SECRET, 'unknown')}`);
   });
 
-  it('hashes emails with IP_HASH_SECRET', () => {
+  it('hashes emails with IP_HASH_SECRET, per address or per mailbox', () => {
     const { limiter } = setup(() => record(false));
-    expect(limiter.contextFor({}).hashEmail('Jan@GuessHive.test')).toBe(
-      hashEmail(SECRET, 'jan@guesshive.test'),
+    const context = limiter.contextFor({});
+    expect(context.hashEmail('Jan+x@GuessHive.test', false)).toBe(
+      hashEmail(SECRET, 'jan+x@guesshive.test'),
+    );
+    expect(context.hashEmail('Jan+x@GuessHive.test', true)).toBe(
+      hashEmail(SECRET, 'jan@guesshive.test', true),
     );
   });
 

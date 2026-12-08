@@ -52,9 +52,6 @@ export class AuthController {
     }
     // The auth rate limits (task 2.10) run inside Better Auth, after its routing, and read who
     // the client is from this context.
-    await authRequestContext.run(
-      this.rateLimiter.contextFor(req as unknown as Record<string, unknown>),
-      () => this.handler(req, res),
-    );
+    await authRequestContext.run(this.rateLimiter.contextFor(req), () => this.handler(req, res));
   }
 }

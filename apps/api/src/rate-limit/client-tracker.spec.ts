@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientTracker } from './client-tracker.js';
+import { clientTracker, ipTracker } from './client-tracker.js';
 import { hashIp } from './ip-hash.js';
 
 const SECRET = 'test-only-ip-hash-secret-0123456789abcdef';
@@ -47,5 +47,27 @@ describe('clientTracker (tasks 1.9, 2.10)', () => {
     expect(clientTracker({ user, ip: '203.0.113.7' }, SECRET)).toBe(
       `ip:${hashIp(SECRET, '203.0.113.7')}`,
     );
+  });
+});
+
+describe('ipTracker (task 2.10)', () => {
+  it('always hashes the IP, ignoring any user on the request', () => {
+    const req = { ip: '203.0.113.7', user: { id: 'u-1' } };
+    expect(ipTracker(req, SECRET)).toBe(`ip:${hashIp(SECRET, '203.0.113.7')}`);
+    expect(ipTracker(req, SECRET)).not.toContain('203.0.113.7');
+  });
+
+  it('matches clientTracker for guests', () => {
+    for (const req of [{ ip: '203.0.113.7' }, { ip: '2001:db8:1:2::1' }, {}]) {
+      expect(ipTracker(req, SECRET)).toBe(clientTracker(req, SECRET));
+    }
+  });
+
+  it.each<[string, { ip?: unknown }]>([
+    ['no ip', {}],
+    ['an empty ip', { ip: '' }],
+    ['a non-string ip', { ip: ['203.0.113.7'] }],
+  ])('hashes "unknown" for a request with %s', (_label, req) => {
+    expect(ipTracker(req, SECRET)).toBe(`ip:${hashIp(SECRET, 'unknown')}`);
   });
 });

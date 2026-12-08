@@ -15,9 +15,12 @@ function routeLimit(context: ExecutionContext): RouteRateLimit | undefined {
   ]);
 }
 
-/** Holds the storage so ThrottlerModule.forRootAsync can inject it. */
+/**
+ * Holds the storage so ThrottlerModule.forRootAsync can inject it; AuthModule imports it for the
+ * auth limits (task 2.10).
+ */
 @Module({ providers: [RedisThrottlerStorage], exports: [RedisThrottlerStorage] })
-class RateLimitStorageModule {}
+export class RateLimitStorageModule {}
 
 /**
  * Rate limiting (task 1.9): `@nestjs/throttler` on Redis. RateLimitGuard is registered as a

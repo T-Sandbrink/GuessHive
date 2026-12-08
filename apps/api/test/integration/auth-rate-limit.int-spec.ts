@@ -163,6 +163,41 @@ describe('Auth rate limits (task 2.10)', () => {
     expect(keys.some((key) => key.includes('{auth:mail:email:'))).toBe(true);
   });
 
+  it('does not count the mail bucket for sign-ups without a Turnstile token', async () => {
+    const email = uniqueEmail();
+    for (let i = 0; i < SIGN_UP_LIMIT - 1; i += 1) {
+      const res = await request(app.getHttpServer())
+        .post('/api/auth/sign-up/email')
+        .set('Origin', TRUSTED_ORIGIN)
+        .send({ email, password: 'correct-horse-battery-staple', name: 'Jan' });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code: 'TURNSTILE_REQUIRED' });
+    }
+    const keys = await rateLimitKeys(redis);
+    expect(keys.some((key) => key.includes('{auth:sign-up-email:ip:'))).toBe(true);
+    expect(keys.filter((key) => key.includes('{auth:mail:'))).toEqual([]);
+  });
+
+  it('counts +tag variants of one mailbox on one mail key', async () => {
+    const local = uniqueEmail().split('@')[0] ?? 'mailbox';
+    for (const tag of ['a', 'b']) {
+      const res = await request(app.getHttpServer())
+        .post('/api/auth/sign-up/email')
+        .set({ Origin: TRUSTED_ORIGIN, ...TURNSTILE_OK })
+        .send({
+          email: `${local}+${tag}@guesshive.test`,
+          password: 'correct-horse-battery-staple',
+          name: 'Jan',
+        });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    }
+    const mailKeys = (await rateLimitKeys(redis)).filter(
+      (key) => key.includes('{auth:mail:') && !key.endsWith(':block'),
+    );
+    expect(mailKeys).toHaveLength(1);
+    expect(await redis.get(mailKeys[0] ?? '')).toBe('2');
+  });
+
   it('stores only hashed clients and emails in Redis keys', async () => {
     const email = 'Private.Person@guesshive.test';
     await signIn(SIGN_IN, email);

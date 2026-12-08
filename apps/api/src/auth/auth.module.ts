@@ -4,7 +4,7 @@ import type { ApiEnv } from '../env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { registerQueue } from '../queue/logged-bullmq.js';
 import { QUEUE_NAMES } from '../queue/queue.constants.js';
-import { RedisThrottlerStorage } from '../rate-limit/redis-throttler.storage.js';
+import { RateLimitStorageModule } from '../rate-limit/rate-limit.module.js';
 import { AuthRateLimiter } from './auth-rate-limiter.service.js';
 import { createAuth } from './auth.config.js';
 import { AUTH } from './auth.constants.js';
@@ -19,10 +19,9 @@ import { SessionMiddleware } from './session.middleware.js';
  * hourly job on the `auth` queue removes expired sessions and verification values (task 2.7).
  */
 @Module({
-  imports: [registerQueue(QUEUE_NAMES.auth)],
+  imports: [registerQueue(QUEUE_NAMES.auth), RateLimitStorageModule],
   controllers: [AuthController],
   providers: [
-    RedisThrottlerStorage,
     AuthRateLimiter,
     SessionCleanupService,
     SessionCleanupProcessor,

@@ -2,7 +2,7 @@ import { type BetterAuthOptions, betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import type { ApiEnv } from '../env.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
-import { authRateLimitPlugin } from './auth-rate-limit.js';
+import { authEmailRateLimitPlugin, authRateLimitPlugin } from './auth-rate-limit.js';
 import { placeholderProfile } from './placeholder-profile.js';
 import { sessionMaxAgePlugin } from './session-max-age.js';
 import {
@@ -179,8 +179,8 @@ export function defaultTurnstileVerifier(env: ApiEnv, fetchFn?: typeof fetch): T
 
 /**
  * Creates the Better Auth instance with the sign-in methods and plugins in `extensions`. The
- * auth rate limits (task 2.10) and then the Turnstile check (task 2.9) always run first and
- * cannot be left out; tests pass a fake verifier.
+ * per-client rate limits (task 2.10), the Turnstile check (task 2.9) and the per-address rate
+ * limits always run first, in that order, and cannot be left out; tests pass a fake verifier.
  */
 export function createAuth(
   prisma: PrismaClient,
@@ -195,11 +195,14 @@ export function createAuth(
     emailVerification,
     socialProviders,
     ...authOptions(prisma, env),
-    // After the spread, so nothing in authOptions can replace these plugins. Rate limits come
-    // before Turnstile, so a limited request never costs a call to Cloudflare.
+    // After the spread, so nothing in authOptions can replace these plugins. The per-client
+    // limits come before Turnstile, so a limited request never costs a call to Cloudflare; the
+    // per-address limits come after it, so a request without a valid token never uses up
+    // someone else's address budget.
     plugins: [
       authRateLimitPlugin(),
       turnstilePlugin(turnstile),
+      authEmailRateLimitPlugin(),
       sessionMaxAgePlugin(),
       ...(plugins ?? []),
     ],
