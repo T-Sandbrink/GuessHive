@@ -208,6 +208,10 @@ describe('Better Auth integration (task 2.1)', () => {
           status: 'ACTIVE',
           username: 'admin',
           countryCode: 'BE',
+          // Setting these would skip the mandatory onboarding and the 16+ confirmation (2.11).
+          termsAcceptedAt: new Date().toISOString(),
+          termsVersion: 'draft-2026-12',
+          ageConfirmedAt: new Date().toISOString(),
         });
       // Better Auth either refuses the fields (FIELD_NOT_ALLOWED) or ignores them; never stores them.
       const user = await prisma.user.findUnique({ where: { email } });
@@ -218,6 +222,11 @@ describe('Better Auth integration (task 2.1)', () => {
         expect(res.status).toBe(200);
         expect(user).toMatchObject({ role: 'USER', countryCode: 'NL' });
         expect(user?.username).toMatch(PLACEHOLDER);
+        expect(user).toMatchObject({
+          termsAcceptedAt: null,
+          termsVersion: null,
+          ageConfirmedAt: null,
+        });
       }
       expect(await prisma.user.count({ where: { role: 'ADMIN' } })).toBe(0);
     });
@@ -282,10 +291,23 @@ describe('Better Auth integration (task 2.1)', () => {
         role: 'USER',
         status: 'ACTIVE',
         emailVerified: false,
+        onboarded: false,
       });
       const session = await prisma.session.findFirstOrThrow({ where: { userId: user.id } });
       expect(body.session?.id).toBe(session.id);
       expect(JSON.stringify(body)).not.toContain(session.token);
+    });
+
+    it('marks req.user onboarded once termsAcceptedAt is set, on the next request (task 2.11)', async () => {
+      const { cookie, email } = await signUp();
+      await prisma.user.update({ where: { email }, data: { termsAcceptedAt: new Date() } });
+      const res = await request(app.getHttpServer())
+        .get('/test-auth/whoami')
+        .set('Cookie', cookie)
+        .expect(200);
+      const body = res.body as { user: Record<string, unknown> };
+      expect(body.user.onboarded).toBe(true);
+      expect(body.user).not.toHaveProperty('termsAcceptedAt');
     });
 
     it('counts a signed-in user by id in the global rate limit', async () => {

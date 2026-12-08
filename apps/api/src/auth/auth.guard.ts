@@ -1,7 +1,12 @@
 import { type CanActivate, type ExecutionContext, HttpStatus, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ApiException } from '../common/api.exception.js';
-import { ALLOW_RESTRICTED_KEY, IS_PUBLIC_KEY, ROLES_KEY } from './auth.decorators.js';
+import {
+  ALLOW_RESTRICTED_KEY,
+  IS_PUBLIC_KEY,
+  ROLES_KEY,
+  SKIP_ONBOARDING_KEY,
+} from './auth.decorators.js';
 import type { AuthenticatedRequest, RequestUser, UserRole } from './request-user.js';
 
 /**
@@ -61,7 +66,33 @@ export class AuthGuard implements CanActivate {
 }
 
 /**
- * Global guard after AuthGuard (task 2.8): a route with `@Roles(...)` only lets those roles in
+ * Global guard after AuthGuard (task 2.11): the onboarding is mandatory (owner, 2026-11-27), so a
+ * signed-in user who has not finished it gets 403 `ONBOARDING_REQUIRED` on every route except
+ * public ones and those marked `@SkipOnboarding()`. Public routes stay open: they give a signed-in
+ * user nothing a guest cannot do.
+ */
+@Injectable()
+export class OnboardingGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const targets = [context.getHandler(), context.getClass()];
+    if (
+      this.reflector.getAllAndOverride<boolean | undefined>(IS_PUBLIC_KEY, targets) === true ||
+      this.reflector.getAllAndOverride<boolean | undefined>(SKIP_ONBOARDING_KEY, targets) === true
+    ) {
+      return true;
+    }
+    const user = signedInUser(context);
+    if (!user.onboarded) {
+      throw new ApiException(HttpStatus.FORBIDDEN, 'ONBOARDING_REQUIRED', 'Onboarding required');
+    }
+    return true;
+  }
+}
+
+/**
+ * Global guard after OnboardingGuard (task 2.8): a route with `@Roles(...)` only lets those roles in
  * (403 otherwise). Routes without `@Roles` are open to every signed-in user. `@Roles` on a public
  * or `@AllowRestricted()` route still needs a signed-in, active user with one of the roles.
  */

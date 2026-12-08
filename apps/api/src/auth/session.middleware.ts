@@ -68,7 +68,7 @@ export class SessionMiddleware implements NestMiddleware {
 
 /** Narrows Better Auth's user object to the fields guards rely on; undefined when malformed. */
 export function toRequestUser(user: Record<string, unknown>): RequestUser | undefined {
-  const { id, role, status, emailVerified } = user;
+  const { id, role, status, emailVerified, termsAcceptedAt } = user;
   if (
     typeof id !== 'string' ||
     typeof role !== 'string' ||
@@ -83,5 +83,7 @@ export function toRequestUser(user: Record<string, unknown>): RequestUser | unde
     role: role as UserRole,
     status: status as UserStatus,
     emailVerified: emailVerified === true,
+    // Fail closed: a missing or unexpected value means "not onboarded yet".
+    onboarded: termsAcceptedAt instanceof Date || typeof termsAcceptedAt === 'string',
   };
 }

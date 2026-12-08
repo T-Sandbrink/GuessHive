@@ -2,8 +2,8 @@ import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiException } from '../common/api.exception.js';
-import { AllowRestricted, Public, Roles } from './auth.decorators.js';
-import { AuthGuard, RolesGuard } from './auth.guard.js';
+import { AllowRestricted, Public, Roles, SkipOnboarding } from './auth.decorators.js';
+import { AuthGuard, OnboardingGuard, RolesGuard } from './auth.guard.js';
 import type { RequestUser, UserRole, UserStatus } from './request-user.js';
 
 class OpenController {
@@ -45,6 +45,18 @@ class OpenController {
 
   @Roles('USER')
   usersOnly(): void {
+    return undefined;
+  }
+
+  @SkipOnboarding()
+  onboarding(): void {
+    return undefined;
+  }
+}
+
+@SkipOnboarding()
+class SkipOnboardingController {
+  anything(): void {
     return undefined;
   }
 }
@@ -105,8 +117,18 @@ function contextFor(
   return { context, getRequest };
 }
 
-function userWith(role: UserRole = 'USER', status: UserStatus = 'ACTIVE'): RequestUser {
-  return { id: '019a0000-0000-7000-8000-000000000001', role, status, emailVerified: true };
+function userWith(
+  role: UserRole = 'USER',
+  status: UserStatus = 'ACTIVE',
+  onboarded = true,
+): RequestUser {
+  return {
+    id: '019a0000-0000-7000-8000-000000000001',
+    role,
+    status,
+    emailVerified: true,
+    onboarded,
+  };
 }
 
 /** Runs `fn` and returns the ApiException it threw (fails the test if it did not throw one). */
@@ -433,5 +455,96 @@ describe('RolesGuard (task 2.8)', () => {
     expect(
       can(contextFor(OpenController, method(OpenController, 'restricted'), user).context),
     ).toBe(true);
+  });
+});
+
+describe('OnboardingGuard (task 2.11)', () => {
+  const guard = new OnboardingGuard(reflector);
+  const can = (context: ExecutionContext): boolean => guard.canActivate(context);
+  const newUser = (role: UserRole = 'USER'): RequestUser => userWith(role, 'ACTIVE', false);
+
+  it('lets an onboarded user through a protected route', () => {
+    expect(
+      can(contextFor(OpenController, method(OpenController, 'closed'), userWith()).context),
+    ).toBe(true);
+  });
+
+  it.each(['USER', 'MODERATOR', 'ADMIN'] as const)(
+    'answers a not-onboarded %s on a protected route with 403 ONBOARDING_REQUIRED',
+    (role) => {
+      const { context } = contextFor(
+        OpenController,
+        method(OpenController, 'closed'),
+        newUser(role),
+      );
+      expectError(() => can(context), 403, 'ONBOARDING_REQUIRED');
+    },
+  );
+
+  it('also requires onboarding on @Roles and @AllowRestricted() routes', () => {
+    for (const name of ['admin', 'restricted', 'restrictedAdmin'] as const) {
+      const { context } = contextFor(
+        OpenController,
+        method(OpenController, name),
+        newUser('ADMIN'),
+      );
+      expectError(() => can(context), 403, 'ONBOARDING_REQUIRED');
+    }
+  });
+
+  it('lets a not-onboarded user through a @SkipOnboarding() handler', () => {
+    expect(
+      can(contextFor(OpenController, method(OpenController, 'onboarding'), newUser()).context),
+    ).toBe(true);
+  });
+
+  it('applies @SkipOnboarding() on the controller as well', () => {
+    const handler = method(SkipOnboardingController, 'anything');
+    expect(can(contextFor(SkipOnboardingController, handler, newUser()).context)).toBe(true);
+  });
+
+  it('lets a not-onboarded user and a guest through @Public() routes', () => {
+    expect(can(contextFor(OpenController, method(OpenController, 'open'), newUser()).context)).toBe(
+      true,
+    );
+    expect(can(contextFor(OpenController, method(OpenController, 'open')).context)).toBe(true);
+    const handler = method(PublicController, 'anything');
+    expect(can(contextFor(PublicController, handler, newUser()).context)).toBe(true);
+  });
+
+  it('answers a guest on a protected route with 401 UNAUTHORIZED, not ONBOARDING_REQUIRED', () => {
+    expectError(
+      () => can(contextFor(OpenController, method(OpenController, 'closed')).context),
+      401,
+      'UNAUTHORIZED',
+    );
+  });
+
+  it('does not read the request on a @SkipOnboarding() route (guests are AuthGuard business)', () => {
+    const { context, getRequest } = contextFor(
+      OpenController,
+      method(OpenController, 'onboarding'),
+    );
+    expect(can(context)).toBe(true);
+    expect(getRequest).not.toHaveBeenCalled();
+  });
+
+  it.each(NON_HTTP)('refuses %s on a protected route with 403 FORBIDDEN', (type) => {
+    const { context, getRequest } = contextFor(
+      OpenController,
+      method(OpenController, 'closed'),
+      userWith(),
+      type,
+    );
+    expectError(() => can(context), 403, 'FORBIDDEN');
+    expect(getRequest).not.toHaveBeenCalled();
+  });
+
+  it('never puts user data in the error message', () => {
+    const user = newUser();
+    const error = thrown(() =>
+      can(contextFor(OpenController, method(OpenController, 'closed'), user).context),
+    );
+    expect(JSON.stringify(error.getResponse())).not.toContain(user.id);
   });
 });

@@ -18,6 +18,16 @@ export const API_ERROR_CODES = [
   'TURNSTILE_REQUIRED',
   /** The Turnstile token was refused (invalid, expired, reused, wrong host or action; task 2.9). */
   'TURNSTILE_FAILED',
+  /** Signed in, but the mandatory onboarding is not finished yet (task 2.11). */
+  'ONBOARDING_REQUIRED',
+  /** Onboarding was already finished; later changes go through `PATCH /me` (task 2.11). */
+  'ONBOARDING_ALREADY_COMPLETED',
+  /** The username is taken or reserved; the api does not say which (task 2.11). */
+  'USERNAME_UNAVAILABLE',
+  /** An interest names a category that does not exist (task 2.11). */
+  'UNKNOWN_CATEGORY',
+  /** A valid ISO country code without reference data (task 2.11). */
+  'UNKNOWN_COUNTRY',
   'NOT_FOUND',
   'METHOD_NOT_ALLOWED',
   'CONFLICT',

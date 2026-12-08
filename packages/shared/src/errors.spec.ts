@@ -17,6 +17,18 @@ describe('API_ERROR_CODES', () => {
       expect.arrayContaining(['BAD_REQUEST', 'INTERNAL_ERROR', 'VALIDATION_FAILED']),
     );
   });
+
+  it('includes the onboarding codes (task 2.11)', () => {
+    expect(API_ERROR_CODES).toEqual(
+      expect.arrayContaining([
+        'ONBOARDING_REQUIRED',
+        'ONBOARDING_ALREADY_COMPLETED',
+        'USERNAME_UNAVAILABLE',
+        'UNKNOWN_CATEGORY',
+        'UNKNOWN_COUNTRY',
+      ]),
+    );
+  });
 });
 
 describe('apiErrorBodySchema', () => {
