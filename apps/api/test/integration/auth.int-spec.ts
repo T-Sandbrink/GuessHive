@@ -282,10 +282,23 @@ describe('Better Auth integration (task 2.1)', () => {
         role: 'USER',
         status: 'ACTIVE',
         emailVerified: false,
+        onboarded: false,
       });
       const session = await prisma.session.findFirstOrThrow({ where: { userId: user.id } });
       expect(body.session?.id).toBe(session.id);
       expect(JSON.stringify(body)).not.toContain(session.token);
+    });
+
+    it('marks req.user onboarded once termsAcceptedAt is set, on the next request (task 2.11)', async () => {
+      const { cookie, email } = await signUp();
+      await prisma.user.update({ where: { email }, data: { termsAcceptedAt: new Date() } });
+      const res = await request(app.getHttpServer())
+        .get('/test-auth/whoami')
+        .set('Cookie', cookie)
+        .expect(200);
+      const body = res.body as { user: Record<string, unknown> };
+      expect(body.user.onboarded).toBe(true);
+      expect(body.user).not.toHaveProperty('termsAcceptedAt');
     });
 
     it('counts a signed-in user by id in the global rate limit', async () => {

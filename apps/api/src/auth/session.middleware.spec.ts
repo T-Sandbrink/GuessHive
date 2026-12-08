@@ -46,7 +46,7 @@ describe('toRequestUser (task 2.1)', () => {
         email: 'jan@example.com',
         name: 'bij_abcdefghjk',
       }),
-    ).toEqual({ id, role: 'ADMIN', status: 'SUSPENDED', emailVerified: true });
+    ).toEqual({ id, role: 'ADMIN', status: 'SUSPENDED', emailVerified: true, onboarded: false });
   });
 
   it.each(['USER', 'MODERATOR', 'ADMIN'])('accepts role %s', (role) => {
@@ -58,12 +58,45 @@ describe('toRequestUser (task 2.1)', () => {
   });
 
   it('defaults emailVerified to false', () => {
-    expect(toRequestUser(base)).toEqual({ ...base, emailVerified: false });
+    expect(toRequestUser(base)).toEqual({ ...base, emailVerified: false, onboarded: false });
   });
 
   it('treats a non-boolean emailVerified as false', () => {
     expect(toRequestUser({ ...base, emailVerified: 'true' })?.emailVerified).toBe(false);
     expect(toRequestUser({ ...base, emailVerified: 1 })?.emailVerified).toBe(false);
+  });
+
+  describe('onboarded (task 2.11)', () => {
+    it('is true when termsAcceptedAt is a Date', () => {
+      expect(
+        toRequestUser({ ...base, termsAcceptedAt: new Date('2026-12-01T10:00:00Z') })?.onboarded,
+      ).toBe(true);
+    });
+
+    it('is true when termsAcceptedAt is a serialised date string', () => {
+      expect(
+        toRequestUser({ ...base, termsAcceptedAt: '2026-12-01T10:00:00.000Z' })?.onboarded,
+      ).toBe(true);
+    });
+
+    it('is false when termsAcceptedAt is missing', () => {
+      expect(toRequestUser(base)?.onboarded).toBe(false);
+    });
+
+    it.each([
+      ['null', null],
+      ['undefined', undefined],
+      ['true', true],
+      ['a number', 1_764_583_200_000],
+      ['an object', { at: '2026-12-01' }],
+    ])('fails closed (false) when termsAcceptedAt is %s', (_label, termsAcceptedAt) => {
+      expect(toRequestUser({ ...base, termsAcceptedAt })?.onboarded).toBe(false);
+    });
+
+    it('does not put termsAcceptedAt itself on the request user', () => {
+      const user = toRequestUser({ ...base, termsAcceptedAt: new Date('2026-12-01T10:00:00Z') });
+      expect(user).not.toHaveProperty('termsAcceptedAt');
+    });
   });
 
   it.each([
@@ -166,9 +199,25 @@ describe('SessionMiddleware (task 2.1)', () => {
     const next = nextMock();
     const request = req('/questions', '__Secure-guesshive.session_token=abc');
     await run(middleware(getSession), request, next);
-    expect(request.user).toEqual({ id, role: 'USER', status: 'ACTIVE', emailVerified: false });
+    expect(request.user).toEqual({
+      id,
+      role: 'USER',
+      status: 'ACTIVE',
+      emailVerified: false,
+      onboarded: false,
+    });
     expect(request.authSession).toEqual({ id: 'session-1', expiresAt });
     expect(next).toHaveBeenCalledWith();
+  });
+
+  it('marks the request user onboarded once termsAcceptedAt is set (task 2.11)', async () => {
+    const getSession = vi.fn().mockResolvedValue({
+      ...validSession,
+      user: { ...validSession.user, termsAcceptedAt: new Date('2026-12-01T10:00:00Z') },
+    });
+    const request = req('/questions', 'guesshive.session_token=abc');
+    await run(middleware(getSession), request, nextMock());
+    expect(request.user?.onboarded).toBe(true);
   });
 
   it('leaves the request anonymous for an invalid cookie', async () => {

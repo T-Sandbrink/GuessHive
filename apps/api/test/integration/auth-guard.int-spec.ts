@@ -113,10 +113,14 @@ describe('global AuthGuard and RolesGuard (task 2.8)', () => {
   let prisma: PrismaClient;
   let redis: Redis;
 
-  /** Signs up a fresh user, sets role and status, and returns its session cookie. */
+  /**
+   * Signs up a fresh user, sets role and status, and returns its session cookie. The user has
+   * finished the mandatory onboarding (task 2.11) unless `onboarded` is false.
+   */
   async function userCookie(
     role: UserRole = 'USER',
     status: UserStatus = 'ACTIVE',
+    onboarded = true,
   ): Promise<{ cookie: string; email: string }> {
     counter += 1;
     const email = `guard${String(counter)}@guesshive.test`;
@@ -125,7 +129,10 @@ describe('global AuthGuard and RolesGuard (task 2.8)', () => {
       .set({ Origin: TRUSTED_ORIGIN, ...TURNSTILE_OK })
       .send({ email, password: PASSWORD, name: 'Test' });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    await prisma.user.update({ where: { email }, data: { role, status } });
+    await prisma.user.update({
+      where: { email },
+      data: { role, status, termsAcceptedAt: onboarded ? new Date() : null },
+    });
     return { cookie: sessionCookieOf(res.headers['set-cookie']), email };
   }
 
@@ -358,6 +365,34 @@ describe('global AuthGuard and RolesGuard (task 2.8)', () => {
         (await userCookie('USER')).cookie,
       ).expect(403);
       expect((user.body as { code: string }).code).toBe('FORBIDDEN');
+    });
+  });
+
+  describe('guard order with the OnboardingGuard (task 2.11)', () => {
+    it('answers a not-onboarded user on a protected route with 403 ONBOARDING_REQUIRED', async () => {
+      const { cookie } = await userCookie('USER', 'ACTIVE', false);
+      const res = await get('/test-guard/me', cookie).expect(403);
+      expect(res.body).toEqual({
+        code: 'ONBOARDING_REQUIRED',
+        message: expect.any(String) as unknown,
+      });
+    });
+
+    it('answers a SUSPENDED, not-onboarded user with ACCOUNT_SUSPENDED (AuthGuard first)', async () => {
+      const { cookie } = await userCookie('USER', 'SUSPENDED', false);
+      const res = await get('/test-guard/me', cookie).expect(403);
+      expect((res.body as { code: string }).code).toBe('ACCOUNT_SUSPENDED');
+    });
+
+    it('answers a not-onboarded USER on @Roles("ADMIN") with ONBOARDING_REQUIRED (before roles)', async () => {
+      const { cookie } = await userCookie('USER', 'ACTIVE', false);
+      const res = await get('/test-guard/admin', cookie).expect(403);
+      expect((res.body as { code: string }).code).toBe('ONBOARDING_REQUIRED');
+    });
+
+    it('lets a not-onboarded user call a @Public() route', async () => {
+      const { cookie } = await userCookie('USER', 'ACTIVE', false);
+      await get('/test-guard/open', cookie).expect(200);
     });
   });
 
