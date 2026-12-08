@@ -21,7 +21,8 @@ const categorySlugSchema = z
 const IANA_TIME_ZONE_PATTERN = /^(?:UTC|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+)$/;
 
 /**
- * True for an IANA time zone this runtime knows, such as `Europe/Amsterdam` (any casing). Offsets
+ * True for an IANA time zone this runtime knows, such as `Europe/Amsterdam` (any casing for
+ * `Area/Location` names; the bare `UTC` must be upper case). Offsets
  * such as `+01:00` are refused: Postgres reads them with the opposite sign (POSIX), which would
  * silently shift every day boundary (code review 2.11).
  */
@@ -39,7 +40,8 @@ export function isValidTimeZone(timeZone: string): boolean {
 
 /**
  * The runtime's canonical spelling of a valid zone (`europe/amsterdam` → `Europe/Amsterdam`,
- * `US/Pacific` → `America/Los_Angeles`), so equal zones are stored equally.
+ * `US/Pacific` → `America/Los_Angeles`). It normalises casing and some aliases; older names such
+ * as `Asia/Calcutta` may stay as they are, so one zone can still be stored under two names.
  */
 export function canonicalTimeZone(timeZone: string): string {
   return new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone;

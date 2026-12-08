@@ -407,7 +407,7 @@ describe('onboarding (task 2.11)', () => {
       expect(availability.body).toEqual({ available: true });
     });
 
-    it('answers a valid ISO country without a Country row with 400 BAD_REQUEST', async () => {
+    it('answers a valid ISO country without a Country row with 400 UNKNOWN_COUNTRY', async () => {
       const { cookie, userId } = await newUser();
       const res = await complete(cookie, validBody('GermanBee', { countryCode: 'DE' })).expect(400);
       expect((res.body as ErrorBody).code).toBe('UNKNOWN_COUNTRY');

@@ -50,6 +50,9 @@ function reservedKey(username: string): string {
   return username.toLowerCase().replace(/[._]/g, '');
 }
 
+/** The placeholder prefix with `_` or `.` as separator (`bij_`, `bij.`). */
+const PLACEHOLDER_PREFIX_PATTERN = new RegExp(`^${PLACEHOLDER_USERNAME_PREFIX.slice(0, -1)}[._]`);
+
 /**
  * True when nobody may choose this username: a reserved name, anything starting with
  * "guesshive", or the placeholder prefix `bij_` (also `bij.`, which looks the same).
@@ -59,7 +62,7 @@ export function isReservedUsername(username: string): boolean {
   return (
     RESERVED_USERNAMES.has(key) ||
     key.startsWith('guesshive') ||
-    /^bij[._]/.test(username.toLowerCase())
+    PLACEHOLDER_PREFIX_PATTERN.test(username.toLowerCase())
   );
 }
 
