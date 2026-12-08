@@ -50,7 +50,13 @@ const CATEGORIES = [
   { slug: 'sport', names: { nl: 'Sport', en: 'Sport' }, icon: 'trophy', sortOrder: 2 },
   { slug: 'eten', names: { nl: 'Eten', en: 'Food' }, icon: 'utensils', sortOrder: 1 },
   { slug: 'film', names: { nl: 'Film', en: 'Film' }, icon: 'film', sortOrder: 2 },
-  { slug: 'politiek', names: { nl: 'Politiek', en: 'Politics' }, icon: 'landmark', sortOrder: 3 },
+  {
+    slug: 'politiek',
+    names: { nl: 'Politiek', en: 'Politics' },
+    icon: 'landmark',
+    sortOrder: 3,
+    sensitive: true,
+  },
 ] as const;
 
 let counter = 0;
@@ -198,10 +204,15 @@ describe('onboarding (task 2.11)', () => {
         suggestedCountryCode: 'NL',
         termsVersion: TERMS_VERSION,
         categories: [
-          { slug: 'eten', names: { nl: 'Eten', en: 'Food' }, icon: 'utensils' },
-          { slug: 'film', names: { nl: 'Film', en: 'Film' }, icon: 'film' },
-          { slug: 'sport', names: { nl: 'Sport', en: 'Sport' }, icon: 'trophy' },
-          { slug: 'politiek', names: { nl: 'Politiek', en: 'Politics' }, icon: 'landmark' },
+          { slug: 'eten', names: { nl: 'Eten', en: 'Food' }, icon: 'utensils', sensitive: false },
+          { slug: 'film', names: { nl: 'Film', en: 'Film' }, icon: 'film', sensitive: false },
+          { slug: 'sport', names: { nl: 'Sport', en: 'Sport' }, icon: 'trophy', sensitive: false },
+          {
+            slug: 'politiek',
+            names: { nl: 'Politiek', en: 'Politics' },
+            icon: 'landmark',
+            sensitive: true,
+          },
         ],
       });
 
@@ -399,7 +410,7 @@ describe('onboarding (task 2.11)', () => {
     it('answers a valid ISO country without a Country row with 400 BAD_REQUEST', async () => {
       const { cookie, userId } = await newUser();
       const res = await complete(cookie, validBody('GermanBee', { countryCode: 'DE' })).expect(400);
-      expect((res.body as ErrorBody).code).toBe('BAD_REQUEST');
+      expect((res.body as ErrorBody).code).toBe('UNKNOWN_COUNTRY');
       const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
       expect(user.termsAcceptedAt).toBeNull();
       expect(user.countryCode).toBe('NL');

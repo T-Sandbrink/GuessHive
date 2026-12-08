@@ -26,6 +26,8 @@ export const API_ERROR_CODES = [
   'USERNAME_UNAVAILABLE',
   /** An interest names a category that does not exist (task 2.11). */
   'UNKNOWN_CATEGORY',
+  /** A valid ISO country code without reference data (task 2.11). */
+  'UNKNOWN_COUNTRY',
   'NOT_FOUND',
   'METHOD_NOT_ALLOWED',
   'CONFLICT',

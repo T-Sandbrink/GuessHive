@@ -40,7 +40,16 @@ describe('isValidTimeZone (task 2.11)', () => {
     },
   );
 
-  it.each(['Mars/Olympus_Mons', 'Europe/Atlantis', 'not a zone', 'Europe/'])('rejects %j', (tz) => {
+  it.each([
+    'Mars/Olympus_Mons',
+    'Europe/Atlantis',
+    'not a zone',
+    'Europe/',
+    '+01:00',
+    '-0500',
+    'EST5EDT',
+    'GMT+1',
+  ])('rejects %j', (tz) => {
     expect(isValidTimeZone(tz)).toBe(false);
   });
 });
@@ -54,6 +63,13 @@ describe('onboardingRequestSchema (task 2.11)', () => {
     expect(onboardingRequestSchema.parse({ ...valid, timezone: 'Europe/Brussels' }).timezone).toBe(
       'Europe/Brussels',
     );
+  });
+
+  it.each([
+    ['europe/amsterdam', 'Europe/Amsterdam'],
+    ['EUROPE/BRUSSELS', 'Europe/Brussels'],
+  ])('stores %s in canonical form', (timezone, canonical) => {
+    expect(onboardingRequestSchema.parse({ ...valid, timezone }).timezone).toBe(canonical);
   });
 
   it('accepts no interests at all', () => {

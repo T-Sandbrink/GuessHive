@@ -20,6 +20,8 @@ export const ROLES_KEY = 'auth:roles';
  * Opts a controller or handler out of the global AuthGuard (task 2.8): guests may call it.
  * Every other route needs a signed-in, active user (default deny, AGENTS.md §8). On a controller
  * it covers every handler and cannot be undone per handler: put protected routes elsewhere.
+ * The onboarding guard lets everyone through here too (task 2.11): a public route that acts on
+ * `req.user` must check `user.onboarded` itself.
  */
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(IS_PUBLIC_KEY, true);
 

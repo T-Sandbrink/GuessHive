@@ -14,6 +14,8 @@ export interface OnboardingCategory {
   slug: string;
   names: unknown;
   icon: string;
+  /** A special-category topic such as politics (AGENTS.md §9). */
+  sensitive: boolean;
 }
 
 /** `GET /me/onboarding`. */
@@ -52,15 +54,19 @@ export class OnboardingService {
 
   async status(userId: string): Promise<OnboardingStatus> {
     const [user, categories] = await Promise.all([
-      this.prisma.user.findUniqueOrThrow({
+      this.prisma.user.findUnique({
         where: { id: userId },
         select: { countryCode: true, termsAcceptedAt: true },
       }),
       this.prisma.category.findMany({
-        select: { slug: true, names: true, icon: true },
+        select: { slug: true, names: true, icon: true, sensitive: true },
         orderBy: [{ sortOrder: 'asc' }, { slug: 'asc' }],
       }),
     ]);
+    if (user === null) {
+      // Deleted between the session lookup and now.
+      throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Sign in required');
+    }
     return {
       completed: user.termsAcceptedAt !== null,
       suggestedCountryCode: user.countryCode,
@@ -99,7 +105,7 @@ export class OnboardingService {
           select: { code: true },
         });
         if (country === null) {
-          throw new ApiException(HttpStatus.BAD_REQUEST, 'BAD_REQUEST', 'Unknown country');
+          throw new ApiException(HttpStatus.BAD_REQUEST, 'UNKNOWN_COUNTRY', 'Unknown country');
         }
         const now = new Date();
         // Only an account that has not finished onboarding yet: two concurrent requests cannot

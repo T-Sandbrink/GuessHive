@@ -25,6 +25,7 @@ describe('API_ERROR_CODES', () => {
         'ONBOARDING_ALREADY_COMPLETED',
         'USERNAME_UNAVAILABLE',
         'UNKNOWN_CATEGORY',
+        'UNKNOWN_COUNTRY',
       ]),
     );
   });

@@ -52,14 +52,14 @@ function reservedKey(username: string): string {
 
 /**
  * True when nobody may choose this username: a reserved name, anything starting with
- * "guesshive", or the placeholder prefix `bij_`.
+ * "guesshive", or the placeholder prefix `bij_` (also `bij.`, which looks the same).
  */
 export function isReservedUsername(username: string): boolean {
   const key = reservedKey(username);
   return (
     RESERVED_USERNAMES.has(key) ||
     key.startsWith('guesshive') ||
-    username.toLowerCase().startsWith(PLACEHOLDER_USERNAME_PREFIX)
+    /^bij[._]/.test(username.toLowerCase())
   );
 }
 

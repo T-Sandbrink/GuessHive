@@ -132,7 +132,7 @@ describe('isReservedUsername (task 2.11)', () => {
 
   it('reserves the placeholder prefix in any casing', () => {
     expect(PLACEHOLDER_USERNAME_PREFIX).toBe('bij_');
-    for (const name of ['bij_abcdefghjk', 'BIJ_sam', 'Bij_x']) {
+    for (const name of ['bij_abcdefghjk', 'BIJ_sam', 'Bij_x', 'bij.sam', 'BIJ.k3x9mavq2p']) {
       expect(isReservedUsername(name)).toBe(true);
     }
   });
@@ -140,7 +140,7 @@ describe('isReservedUsername (task 2.11)', () => {
   it.each([
     'SamDeBij',
     'bijsam',
-    'bij.sam',
+    'bijsam.x',
     'admins',
     'theadmin',
     'myguesshive',

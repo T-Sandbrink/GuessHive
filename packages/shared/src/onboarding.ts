@@ -17,14 +17,32 @@ const categorySlugSchema = z
   .max(64)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
-/** True for an IANA time zone this runtime knows, such as `Europe/Amsterdam`. */
+/** An IANA zone name (`Area/Location`, e.g. `Europe/Amsterdam`) or `UTC`; never an offset. */
+const IANA_TIME_ZONE_PATTERN = /^(?:UTC|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+)$/;
+
+/**
+ * True for an IANA time zone this runtime knows, such as `Europe/Amsterdam` (any casing). Offsets
+ * such as `+01:00` are refused: Postgres reads them with the opposite sign (POSIX), which would
+ * silently shift every day boundary (code review 2.11).
+ */
 export function isValidTimeZone(timeZone: string): boolean {
+  if (!IANA_TIME_ZONE_PATTERN.test(timeZone)) {
+    return false;
+  }
   try {
     new Intl.DateTimeFormat('en', { timeZone });
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * The runtime's canonical spelling of a valid zone (`europe/amsterdam` → `Europe/Amsterdam`,
+ * `US/Pacific` → `America/Los_Angeles`), so equal zones are stored equally.
+ */
+export function canonicalTimeZone(timeZone: string): string {
+  return new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone;
 }
 
 /**
@@ -43,7 +61,13 @@ export const onboardingRequestSchema = z.strictObject({
     .refine((slugs) => new Set(slugs).size === slugs.length, { error: 'Duplicate interest' }),
   acceptTerms: z.literal(true),
   confirmAge: z.literal(true),
-  timezone: z.string().min(1).max(64).refine(isValidTimeZone).optional(),
+  timezone: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine(isValidTimeZone)
+    .transform(canonicalTimeZone)
+    .optional(),
 });
 
 export type OnboardingRequest = z.infer<typeof onboardingRequestSchema>;
