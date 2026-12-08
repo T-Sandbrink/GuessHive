@@ -1,7 +1,9 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Query } from '@nestjs/common';
 import {
   type OnboardingRequest,
+  type UpdateMeRequest,
   onboardingRequestSchema,
+  updateMeRequestSchema,
   usernameAvailabilityQuerySchema,
 } from '@guesshive/shared';
 import type { z } from 'zod';
@@ -13,15 +15,35 @@ import {
   OnboardingService,
   type OnboardingStatus,
 } from './onboarding.service.js';
+import { type MeProfile, ProfileService } from './profile.service.js';
 
 /**
- * The signed-in user's own account (`/me`). Task 2.11 adds the onboarding; `GET/PATCH /me`
- * follow in task 2.12. Everything here may be used before the onboarding is finished.
+ * The signed-in user's own account (`/me`): the onboarding (task 2.11) and `GET/PATCH /me`
+ * (task 2.12). Everything here may be used before the onboarding is finished, so the web app can
+ * read the account and set its language first.
  */
 @SkipOnboarding()
 @Controller('me')
 export class MeController {
-  constructor(private readonly onboarding: OnboardingService) {}
+  constructor(
+    private readonly onboarding: OnboardingService,
+    private readonly profile: ProfileService,
+  ) {}
+
+  /** The signed-in user's own account. */
+  @Get()
+  me(@CurrentUser() user: RequestUser): Promise<MeProfile> {
+    return this.profile.get(user.id);
+  }
+
+  /** Changes the account settings in the body; answers with the whole account. */
+  @Patch()
+  updateMe(
+    @CurrentUser() user: RequestUser,
+    @Body({ schema: updateMeRequestSchema }) body: UpdateMeRequest,
+  ): Promise<MeProfile> {
+    return this.profile.update(user.id, body);
+  }
 
   /** Whether onboarding is done, the suggested country and the categories to pick from. */
   @Get('onboarding')

@@ -28,6 +28,8 @@ export const API_ERROR_CODES = [
   'UNKNOWN_CATEGORY',
   /** A valid ISO country code without reference data (task 2.11). */
   'UNKNOWN_COUNTRY',
+  /** A region that does not exist or is not in the user's country (task 2.12). */
+  'UNKNOWN_REGION',
   'NOT_FOUND',
   'METHOD_NOT_ALLOWED',
   'CONFLICT',

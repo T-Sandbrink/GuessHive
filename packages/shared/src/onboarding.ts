@@ -47,6 +47,20 @@ export function canonicalTimeZone(timeZone: string): string {
   return new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone;
 }
 
+/** A time zone as the api stores it: a valid IANA zone, in the runtime's canonical spelling. */
+export const timeZoneSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine(isValidTimeZone)
+  .transform(canonicalTimeZone);
+
+/** The interests (category slugs) a user picks: at most `MAX_INTERESTS`, no duplicates. */
+export const interestsSchema = z
+  .array(categorySlugSchema)
+  .max(MAX_INTERESTS)
+  .refine((slugs) => new Set(slugs).size === slugs.length, { error: 'Duplicate interest' });
+
 /**
  * `POST /me/onboarding` (task 2.11): the short, mandatory onboarding. The username, the country
  * (the api suggests one, the user confirms it) and interests; the terms and the 16+ confirmation
@@ -57,19 +71,10 @@ export function canonicalTimeZone(timeZone: string): string {
 export const onboardingRequestSchema = z.strictObject({
   username: usernameSchema,
   countryCode: z.enum(COUNTRY_CODES),
-  interests: z
-    .array(categorySlugSchema)
-    .max(MAX_INTERESTS)
-    .refine((slugs) => new Set(slugs).size === slugs.length, { error: 'Duplicate interest' }),
+  interests: interestsSchema,
   acceptTerms: z.literal(true),
   confirmAge: z.literal(true),
-  timezone: z
-    .string()
-    .min(1)
-    .max(64)
-    .refine(isValidTimeZone)
-    .transform(canonicalTimeZone)
-    .optional(),
+  timezone: timeZoneSchema.optional(),
 });
 
 export type OnboardingRequest = z.infer<typeof onboardingRequestSchema>;

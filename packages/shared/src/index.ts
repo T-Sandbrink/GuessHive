@@ -4,6 +4,7 @@ export * from './locales.js';
 export * from './privacy.js';
 export * from './usernames.js';
 export * from './onboarding.js';
+export * from './profile.js';
 export * from './countries.js';
 export * from './regions.js';
 export * from './slugs.js';

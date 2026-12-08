@@ -26,6 +26,7 @@ describe('API_ERROR_CODES', () => {
         'USERNAME_UNAVAILABLE',
         'UNKNOWN_CATEGORY',
         'UNKNOWN_COUNTRY',
+        'UNKNOWN_REGION',
       ]),
     );
   });
