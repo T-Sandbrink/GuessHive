@@ -20,8 +20,8 @@ Wordt bijgewerkt bij elke pauze (gebruikslimiet, einde sessie). Bij hervatten ee
 - **Klaar:** fase 0 en 1 (`phase-1-done`); uit fase 2 de taken 2.1, 2.7, 2.8, 2.9 en 2.11 (2.1, 2.8, 2.9 op 02-12 tussentijds naar `main`).
 - **Niet-gecommitte bestanden:** — (lokaal `apps/api/.env` en root-`.env`, bewust gitignored)
 - **Open punten:** `pnpm audit --prod` (security-review 2.11): cross-spawn < 7.1.1 (1 kritiek, 2 hoog, via Prisma-devtools, alleen Windows-spawnen) en minimatch (laag, via eslint-config): vóór de fase-gate oplossen met een `pnpm.overrides` of een Prisma-update (afhankelijkheidskeuze voor de eigenaar); mogelijk lost de Renovate-branch `renovate/npm-pnpm-vulnerability` het op.
-- **Gepauzeerd:** —
-- **Hervat op:** —
+- **Gepauzeerd:** 08-12-2026 rond 18:40 (watchdog-run), na deel 1 van 2.12 (review gate rond, gepusht): 5-uurslimiet op 71%; 2.10 plus review gate zou midden in de taak over 75% gaan.
+- **Hervat op:** 08-12-2026 rond 20:55 (5 minuten na de reset van 20:50), via de watchdog (eerstvolgende run rond 21:15; `guesshive-resume` kon onbeheerd niet worden ingepland). Bij hervatten: eerst `git checkout phase/2-auth` en kijken of 2.10 zonder 2.2/2.3 kan.
 
 ---
 
