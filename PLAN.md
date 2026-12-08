@@ -21,7 +21,7 @@ Wordt bijgewerkt bij elke pauze (gebruikslimiet, einde sessie). Bij hervatten ee
 - **Niet-gecommitte bestanden:** — (lokaal `apps/api/.env` en root-`.env`, bewust gitignored)
 - **Open punten:** `pnpm audit --prod` (security-review 2.11): cross-spawn < 7.1.1 (1 kritiek, 2 hoog, via Prisma-devtools, alleen Windows-spawnen) en minimatch (laag, via eslint-config): vóór de fase-gate oplossen met een `pnpm.overrides` of een Prisma-update (afhankelijkheidskeuze voor de eigenaar); mogelijk lost de Renovate-branch `renovate/npm-pnpm-vulnerability` het op.
 - **Gepauzeerd:** 08-12-2026 rond 11:20 (watchdog-run), midden in de review gate van 2.11: 5-uurslimiet op 89%.
-- **Hervat op:** 08-12-2026 rond 15:25 (5 minuten na de reset van de 5-uurslimiet), via `guesshive-resume` of anders de watchdog.
+- **Hervat op:** 08-12-2026 rond 15:25 (5 minuten na de reset van de 5-uurslimiet), via de watchdog (eerstvolgende run na 15:25, `guesshive-resume` kon onbeheerd niet worden ingepland).
 
 ---
 
