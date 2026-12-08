@@ -88,6 +88,16 @@ export class ProfileService {
 
   async update(userId: string, input: UpdateMeRequest): Promise<MeProfile> {
     await this.prisma.$transaction(async (tx) => {
+      // Lock the user row first, so concurrent PATCHes (double tap, two tabs) and a concurrent
+      // onboarding take turns: the interests delete + insert below would otherwise collide on
+      // the (userId, categoryId) key. An interests-only update writes no user column, so the
+      // update itself would not take this lock (code review 2.12).
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
+      if (locked.length === 0) {
+        throw UNAUTHORIZED();
+      }
+
       let regionCountry: string | undefined;
       if (input.regionCode !== undefined && input.regionCode !== null) {
         const region = await tx.region.findUnique({
@@ -115,10 +125,7 @@ export class ProfileService {
         },
       });
       if (count === 0) {
-        const exists = await tx.user.findUnique({ where: { id: userId }, select: { id: true } });
-        if (exists === null) {
-          throw UNAUTHORIZED();
-        }
+        // The row is locked and exists, so only the country check can fail here.
         throw new ApiException(HttpStatus.BAD_REQUEST, 'UNKNOWN_REGION', 'Unknown region');
       }
 

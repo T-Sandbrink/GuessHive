@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   type OnboardingRequest,
   type UpdateMeRequest,
@@ -30,14 +40,17 @@ export class MeController {
     private readonly profile: ProfileService,
   ) {}
 
-  /** The signed-in user's own account. */
+  /** The signed-in user's own account. Personal data, so never cached by a proxy. */
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   me(@CurrentUser() user: RequestUser): Promise<MeProfile> {
     return this.profile.get(user.id);
   }
 
   /** Changes the account settings in the body; answers with the whole account. */
   @Patch()
+  @Header('Cache-Control', 'private, no-store')
+  @RateLimit({ limit: 30, ttlMs: 60_000 })
   updateMe(
     @CurrentUser() user: RequestUser,
     @Body({ schema: updateMeRequestSchema }) body: UpdateMeRequest,

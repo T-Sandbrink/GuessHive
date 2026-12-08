@@ -198,6 +198,14 @@ describe('GET/PATCH /me (task 2.12)', () => {
   });
 
   describe('GET /me', () => {
+    it('marks GET and PATCH responses as private, never cached', async () => {
+      const { cookie } = await newUser();
+      const get = await getMe(cookie).expect(200);
+      expect(get.headers['cache-control']).toBe('private, no-store');
+      const patch = await patchMe(cookie, { locale: 'en' }).expect(200);
+      expect(patch.headers['cache-control']).toBe('private, no-store');
+    });
+
     it('works before onboarding, with onboarded false and exactly the documented fields', async () => {
       const { cookie, email, userId } = await newUser();
       const res = await getMe(cookie).expect(200);
@@ -318,6 +326,21 @@ describe('GET/PATCH /me (task 2.12)', () => {
         const res = await patchMe(cookie, { interests: ['eten'] }).expect(200);
         expect((res.body as Profile).interests).toEqual(['eten']);
         expect(await snapshot(userId)).toEqual({ ...before, interests: ['eten'] });
+      });
+
+      it('serialises concurrent interests-only PATCHes (no key clash, one consistent set)', async () => {
+        const { cookie, userId } = await newUser();
+        const sets = [['sport', 'film'], ['eten'], ['film', 'eten'], ['sport']];
+        const results = await Promise.all(sets.map((interests) => patchMe(cookie, { interests })));
+        for (const res of results) {
+          expect(res.status, JSON.stringify(res.body)).toBe(200);
+        }
+        const stored = await prisma.userInterest.findMany({
+          where: { userId },
+          select: { category: { select: { slug: true } } },
+        });
+        const slugs = stored.map((row) => row.category.slug).sort();
+        expect(sets.map((set) => [...set].sort())).toContainEqual(slugs);
       });
 
       it('clears all interests with an empty list', async () => {
