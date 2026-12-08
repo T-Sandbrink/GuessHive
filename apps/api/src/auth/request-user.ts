@@ -15,6 +15,8 @@ export interface RequestUser {
   role: UserRole;
   status: UserStatus;
   emailVerified: boolean;
+  /** The mandatory onboarding is done (`User.termsAcceptedAt` is set; task 2.11). */
+  onboarded: boolean;
 }
 
 /** The current session (`req.authSession`), without its token. */

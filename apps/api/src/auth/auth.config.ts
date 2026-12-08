@@ -92,6 +92,9 @@ export function authOptions(prisma: PrismaClient, env: ApiEnv) {
         timezone: { type: 'string', required: false, input: false, returned: false },
         role: { type: 'string', required: false, input: false },
         status: { type: 'string', required: false, input: false },
+        // Set once by the onboarding (task 2.11); SessionMiddleware reads it to tell whether the
+        // mandatory onboarding is done. Never input: only OnboardingService writes it.
+        termsAcceptedAt: { type: 'date', required: false, input: false },
       },
     },
     account: {

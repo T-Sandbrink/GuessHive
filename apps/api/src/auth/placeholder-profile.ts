@@ -1,8 +1,13 @@
 import { randomInt } from 'node:crypto';
-import { type Locale, SUPPORTED_LOCALES, normalizeUsername } from '@guesshive/shared';
+import {
+  type Locale,
+  PLACEHOLDER_USERNAME_PREFIX,
+  SUPPORTED_LOCALES,
+  normalizeUsername,
+} from '@guesshive/shared';
 
-/** Prefix of the temporary username every new account gets until onboarding (owner, 2026-11-27). */
-export const PLACEHOLDER_USERNAME_PREFIX = 'bij_';
+export { PLACEHOLDER_USERNAME_PREFIX };
+
 /** Random part: lowercase letters and digits without look-alikes (`0 o 1 i l`, as in ADR 0004). */
 const PLACEHOLDER_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const PLACEHOLDER_RANDOM_LENGTH = 10;

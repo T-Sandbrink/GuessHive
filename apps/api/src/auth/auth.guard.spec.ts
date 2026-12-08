@@ -106,7 +106,13 @@ function contextFor(
 }
 
 function userWith(role: UserRole = 'USER', status: UserStatus = 'ACTIVE'): RequestUser {
-  return { id: '019a0000-0000-7000-8000-000000000001', role, status, emailVerified: true };
+  return {
+    id: '019a0000-0000-7000-8000-000000000001',
+    role,
+    status,
+    emailVerified: true,
+    onboarded: true,
+  };
 }
 
 /** Runs `fn` and returns the ApiException it threw (fails the test if it did not throw one). */
